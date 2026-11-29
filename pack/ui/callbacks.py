@@ -1,13 +1,15 @@
+from pack.services.forecast_check_service import prepare_next_load_check
+from pack.ui.forecast_checks import forecast_check_charts
 from pack.ui.quality import render_quality_tab, overview_content
 from pack.services.quality_service import DISPLAY_DATES, load_quality_report, parse_source_date, text_filter_mask
-from pack.data_access import load_anchor_monitoring_cases, load_anomaly_raw_records, load_forecast_actual_records
+from pack.data_access import DATABASE_LOCK, load_anchor_monitoring_cases, load_anomaly_raw_records, load_forecast_actual_records
 from pack.ui.anomalies import build_severity_section
 import logging
 import threading
 from collections import OrderedDict
 from datetime import date
 
-from pack.forecast_runs import ForecastRun, load_forecast_value_history, save_forecast_run
+from pack.forecast_runs import ForecastRun, load_forecast_value_history, matching_forecast_runs, save_forecast_run
 from pack.config import ANALYSIS_START_YEAR, MSD_COLUMN, RAW_BESTAND_COLUMNS
 
 from dash import ALL, Input, Output, State, ctx, html, no_update
@@ -478,12 +480,29 @@ def register_callbacks(app):
     @app.callback(
         Output("forecast-graphs-panel", "style"),
         Output("forecast-values-panel", "style"),
+        Output("forecast-check-panel", "style"),
+        Output("forecast-scope-message", "children"),
+        Output("forecast-check-charts", "children"),
         Input("forecast-view", "value"),
+        Input("forecast-check-unit", "value"),
+        Input("forecast-applied-scope", "data"),
+        Input("forecast-sachverhalt", "value"),
+        Input("forecast-year-filter", "value"),
+        Input("forecast-stichtag", "date"),
+        Input("forecast-intervallniveau", "value"),
+        Input("forecast-values-grid", "rowData"),
     )
-    def show_forecast_view(view):
+    def show_forecast_view(view, unit, applied, sachverhalt, year, stichtag, interval, _rows):
+        scope = {"year": year, "sv": sachverhalt, "stichtag": stichtag, "interval": interval}
+        ready = applied is not None and all(applied.get(key) == value for key, value in scope.items())
+        message = "" if ready else "Bitte die Prognose für die gewählten Parameter berechnen."
+        charts = forecast_check_charts(applied, unit) if ready and view == "checks" else None
         return (
-            {"display": "none" if view == "values" else "block"},
-            {**SECTION_STYLE, "display": "block" if view == "values" else "none"},
+            {"display": "block" if ready and view == "graphs" else "none"},
+            {**SECTION_STYLE, "display": "block" if ready and view == "values" else "none"},
+            {**SECTION_STYLE, "display": "block" if ready and view == "checks" else "none"},
+            message,
+            charts,
         )
 
     @app.callback(
@@ -540,6 +559,7 @@ def register_callbacks(app):
         try:
             raw = load_forecast_actual_records(
                 row["start"], row["end"], selection["year"], selection["sv"], cases, days,
+                exclude_followup_reasons=row.get("exclude_followup_reasons", False),
             )
             visible = raw
             for column, model in (request.get("filterModel") or {}).items():
@@ -580,16 +600,17 @@ def register_callbacks(app):
     @app.callback(
         Output("forecast-severity-content", "children"),
         Input("graph-forecast-container", "children"),
-        State("forecast-sachverhalt", "value"),
-        State("forecast-year-filter", "value"),
+        State("forecast-applied-scope", "data"),
     )
-    def update_severity_section(graphs, sachverhalt, year):
-        if not sachverhalt or year is None:
+    def update_severity_section(graphs, scope):
+        if not scope:
             return "Bitte Ankerjahr und Sachverhalt auswählen."
         try:
             figure = graphs[0]["props"]["children"]["props"]["figure"]
             start, end = figure["layout"]["xaxis"]["range"]
-            return build_severity_section(sachverhalt, year, start=start, end=end)
+            return build_severity_section(
+                scope["sv"], scope["year"], start=start, end=end, exclude_followup_reasons=True,
+            )
         except Exception:
             logging.exception("Weekly case severity diagnostics failed")
             return "Die Auffälligkeiten konnten nicht geladen werden."
@@ -619,6 +640,7 @@ def register_callbacks(app):
             raw = load_anomaly_raw_records(
                 week_id, context["year"], context["sachverhalt"],
                 selected["cases"], selected["days"],
+                exclude_followup_reasons=context.get("exclude_followup_reasons", False),
             )
             raw_rows = format_forecast_raw_records(raw)
             message = (
@@ -650,6 +672,7 @@ def register_callbacks(app):
         Output("current-forecast-note", "children"),
         Output("forecast-calculation-message", "children"),
         Output("forecast-values-grid", "rowData"),
+        Output("forecast-applied-scope", "data"),
         Input("forecast-calculate-btn", "n_clicks"),
         State("forecast-form-id", "data"),
         State("active-tab-store", "data"),
@@ -662,7 +685,7 @@ def register_callbacks(app):
     )
     def update_forecast_graph(n_clicks, form_id, tab, sachverhalt, year, stichtag, intervallniveau):
         unchanged = (no_update,) * 5
-        unchanged_values = (no_update,)
+        unchanged_values = (no_update, no_update)
         if tab != "tab-anchor-forecast" or not n_clicks or not form_id:
             return (*unchanged, no_update, *unchanged_values)
 
@@ -685,26 +708,31 @@ def register_callbacks(app):
             except (TypeError, ValueError):
                 return (*unchanged, "Bitte gültige Prognoseparameter eingeben.", *unchanged_values)
 
+            scope = {"year": year, "sv": sachverhalt, "stichtag": target.isoformat(), "interval": intervallniveau}
             try:
-                dataset = prepare_anchor_forecast_plot_dataset(sachverhalt, year)
-                result = calculate_stichtag_forecast(
-                    sachverhalt, target.isoformat(), intervallniveau, year, dataset=dataset,
-                )
-                if result["forecast"] is None:
-                    return (*unchanged, result["message"], *unchanged_values)
-                if target <= result["data_cutoff"]:
-                    return (
-                        *unchanged,
-                        f"Der Stichtag muss nach dem Datenstand ({result['data_cutoff']:%d.%m.%Y}) liegen.",
-                        *unchanged_values,
+                with DATABASE_LOCK:
+                    dataset = prepare_anchor_forecast_plot_dataset(
+                        sachverhalt, year, exclude_followup_reasons=True,
                     )
-
-                run = ForecastRun.from_result(result, target, year, sachverhalt)
-                graphs = anchor_graph_components(dataset, result, target.isoformat(), year)
-                values = forecast_values_data(dataset, result, target.isoformat(), year, sachverhalt, run.created_at)
-                saved_history = load_forecast_value_history()
-                history = save_forecast_run(run, values)
-                rows, _ = forecast_detail_grid_data(history, run.run_id)
+                    result = calculate_stichtag_forecast(
+                        sachverhalt, target.isoformat(), intervallniveau, year, dataset=dataset,
+                    )
+                    if result["forecast"] is None:
+                        return (*unchanged, result["message"], *unchanged_values)
+                    if target <= result["data_cutoff"]:
+                        return (
+                            *unchanged,
+                            f"Der Stichtag muss nach dem Datenstand ({result['data_cutoff']:%d.%m.%Y}) liegen.",
+                            *unchanged_values,
+                        )
+                    run = ForecastRun.from_result(result, target, year, sachverhalt)
+                    graphs = anchor_graph_components(dataset, result, target.isoformat(), year)
+                    values = forecast_values_data(dataset, result, target.isoformat(), year, sachverhalt, run.created_at)
+                    load_check = prepare_next_load_check(run, dataset, result)
+                    history = save_forecast_run(run, values, load_check=load_check)
+                    runs = matching_forecast_runs(history, scope)
+                    saved_history = load_forecast_value_history([item.run_id for item in runs])
+                rows, _ = forecast_detail_grid_data(runs, run.run_id)
             except Exception:
                 logging.exception("Forecast calculation or persistence failed")
                 return (*unchanged, "Die Prognose konnte nicht berechnet oder gespeichert werden.", *unchanged_values)
@@ -716,7 +744,6 @@ def register_callbacks(app):
                 run.run_id,
                 CURRENT_RUN_MESSAGE,
                 "",
-                forecast_value_history_rows(
-                    [(run.run_id, run.created_at, values), *saved_history], values, run.run_id,
-                ),
+                forecast_value_history_rows(saved_history, values, run.run_id),
+                scope,
             )

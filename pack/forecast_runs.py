@@ -38,6 +38,16 @@ CREATE TABLE IF NOT EXISTS forecast_runs (
     revenue_upper DECIMAL(18,2),
     is_experimental BOOLEAN NOT NULL
 );
+CREATE TABLE IF NOT EXISTS forecast_load_checks (
+    run_id VARCHAR PRIMARY KEY,
+    base_ipl DATE NOT NULL,
+    target_week DATE NOT NULL,
+    predicted_cases BIGINT NOT NULL,
+    predicted_days BIGINT NOT NULL,
+    actual_ipl DATE,
+    actual_cases BIGINT,
+    actual_days BIGINT
+);
 CREATE TABLE IF NOT EXISTS forecast_run_values (
     run_id VARCHAR PRIMARY KEY,
     values_snapshot JSON NOT NULL
@@ -136,7 +146,7 @@ def ensure_forecast_runs_table():
         connection.execute(SCHEMA)
 
 
-def save_forecast_run(result: ForecastRun, values_snapshot=None):
+def save_forecast_run(result: ForecastRun, values_snapshot=None, *, load_check=None):
     result.validate()
     values = asdict(result)
     columns = ", ".join(values)
@@ -152,6 +162,13 @@ def save_forecast_run(result: ForecastRun, values_snapshot=None):
                 connection.execute(
                     "INSERT INTO forecast_run_values (run_id, values_snapshot) VALUES (?, ?)",
                     [result.run_id, json.dumps(values_snapshot, allow_nan=False)],
+                )
+            if load_check is not None:
+                connection.execute(
+                    """INSERT INTO forecast_load_checks
+                       (run_id, base_ipl, target_week, predicted_cases, predicted_days)
+                       VALUES (?, ?, ?, ?, ?)""",
+                    [result.run_id, *load_check],
                 )
             history = _read_runs(connection)
             connection.commit()
@@ -179,14 +196,27 @@ def load_latest_forecast_run():
         return next(iter(_read_runs(connection, "LIMIT 1")), None)
 
 
-def load_forecast_value_history():
+def matching_forecast_runs(runs, scope):
+    year = ALL_ANCHOR_YEARS if scope["year"] == "all" else int(scope["year"])
+    return [
+        run for run in runs
+        if (run.ankerjahr, run.sachverhalt, run.stichtag.isoformat(), round(run.interval_level * 100))
+        == (year, scope["sv"], scope["stichtag"], scope["interval"])
+    ]
+
+
+def load_forecast_value_history(run_ids=None):
+    if run_ids is not None and not run_ids:
+        return []
+    scope_filter = "AND run_id IN (SELECT UNNEST(?))" if run_ids is not None else ""
+    params = [list(run_ids)] if run_ids is not None else []
     with database_connection(read_only=True) as connection:
-        rows = connection.execute("""
+        rows = connection.execute(f"""
             SELECT run_id, created_at, values_snapshot FROM forecast_runs
             JOIN forecast_run_values USING (run_id)
-            WHERE is_experimental
+            WHERE is_experimental {scope_filter}
             ORDER BY created_at DESC, run_id DESC
-        """).fetchall()
+        """, params).fetchall()
     return [(run_id, created_at, json.loads(snapshot)) for run_id, created_at, snapshot in rows]
 
 
@@ -210,5 +240,6 @@ def clear_forecast_runs(connection=None):
                 raise
         return
     connection.execute(SCHEMA)
+    connection.execute("DELETE FROM forecast_load_checks")
     connection.execute("DELETE FROM forecast_run_values")
     connection.execute("DELETE FROM forecast_runs")

@@ -23,6 +23,8 @@ from pack.forecast_runs import (
     save_forecast_run,
 )
 from pack.hana_import import HanaImportError, clear_local_database, ensure_local_database, refresh_from_hana
+from pack.services.forecast_check_service import load_forecast_checks, prepare_next_load_check
+from pack.ui.forecast_checks import _difference, _history_chart, forecast_check_charts
 from pack.services.forecast_service import calculate_stichtag_forecast
 from pack.services.quality_service import load_quality_report
 from pack.ui.callbacks import register_callbacks
@@ -109,6 +111,50 @@ class ForecastRunsTests(unittest.TestCase):
         self.assertEqual(load_forecast_runs(), [])
         self.assertIsNone(load_forecast_values(run.run_id))
 
+    def test_weekly_check_freezes_first_matching_sap_actuals(self):
+        def import_sap(ipl, rows):
+            records = [
+                {
+                    **dict.fromkeys(RAW_BESTAND_COLUMNS),
+                    "/BIC/YBWRIQIQ": "RSA", "/BIC/YBWRSEL": "4.15.1",
+                    "/BIC/YBWRSV": "000", "/B99/S_BWPKKD": case_id,
+                    "/BIC/YBWRIPL": ipl, "/BIC/YBWRFTAGE": days,
+                    "/BIC/YBWRAVON": "2025-01-01", "/BIC/YBWRABIS": "2025-12-31",
+                    "/BIC/YBWRELAD": elad, "/BIC/YBWRWVGRD": reason,
+                }
+                for case_id, elad, days, reason in rows
+            ]
+            with patch("pack.hana_import._load_hana_frame", return_value=pd.DataFrame(records)):
+                refresh_from_hana("test", "test")
+
+        import_sap("20251006", [("1", "2025-10-06", 10, None), ("2", "2025-10-06", 800, "107")])
+        run = replace(self.make_run(), created_at=datetime(2025, 10, 8))
+        check = prepare_next_load_check(run)
+        self.assertEqual(check, (date(2025, 10, 6), date(2025, 10, 13), 1, 10))
+        save_forecast_run(run, load_check=check)
+        self.assertTrue(load_forecast_checks("000")["actual_ipl"].isna().all())
+
+        import_sap("20251013", [
+            ("3", "2025-10-13", 25, None), ("4", "2025-10-13", 100, "101"),
+            ("5", "2025-10-13", 200, "106"), ("6", "2025-10-06", 300, None),
+        ])
+        import_sap("20251014", [("3", "2025-10-13", 900, None)])
+        result = load_forecast_checks("000")
+        row = result.iloc[0]
+        self.assertEqual(row["actual_ipl"].date(), date(2025, 10, 13))
+        scope = {"year": 2025, "stichtag": self.target.isoformat(), "interval": .90}
+        self.assertEqual(len(load_forecast_checks("000", **scope)), 1)
+        for override in ({"year": 2026}, {"year": "all"}, {"stichtag": "2025-11-02"}, {"interval": .80}):
+            self.assertTrue(load_forecast_checks("000", **{**scope, **override}).empty)
+        self.assertTrue(load_forecast_checks("004", **scope).empty)
+        self.assertEqual((row["actual_cases"], row["actual_days"]), (1, 25))
+        self.assertEqual(_difference(10, 25, "Tage"), "Δ +15 Tage (+150,0 %)")
+        self.assertEqual(_difference(0, 25, "Tage"), "Δ +25 Tage (Prognose = 0)")
+        self.assertEqual(list(_history_chart(result, "days", "Lückentage", "Tage", True).figure.data[0].y),
+                         [150.0])
+        clear_local_database()
+        self.assertTrue(load_forecast_checks("000").empty)
+
     def test_values_archive_reopens_the_saved_weekly_points(self):
         legacy, run = self.make_run(), self.make_run()
         snapshot = {"year": 2025, "sv": "000", "rows": [
@@ -177,6 +223,40 @@ class ForecastRunsTests(unittest.TestCase):
         save_forecast_run(run)
         clear_forecast_runs()
         self.assertEqual(load_forecast_runs(), [])
+
+    def test_unsaved_weekly_preview_displays_forecast_without_fabricating_actuals(self):
+        scope = {
+            "year": 2025, "sv": "000", "stichtag": self.target.isoformat(), "interval": 90,
+            "preview": {"week": "2025-10-13", "cases": 3, "days": 20},
+        }
+        charts = forecast_check_charts(scope, "relative")
+        self.assertIn("Vorschau", charts[0].children)
+        forecasts = [panel.children[0].figure for panel in charts[2].children]
+        self.assertEqual([tuple(chart.data[0].y) for chart in forecasts], [(3,), (20,)])
+        self.assertTrue(all(tuple(chart.data[1].y) == (None,) for chart in forecasts))
+        self.assertTrue(load_forecast_checks("000").empty)
+
+    def test_forecast_tabs_require_the_same_applied_filters(self):
+        app = Dash(__name__)
+        register_callbacks(app)
+        callback = next(entry["callback"].__wrapped__ for key, entry in app.callback_map.items()
+                        if "forecast-check-panel.style" in key)
+        scope = {"year": 2025, "sv": "000", "stichtag": self.target.isoformat(), "interval": 90}
+
+        def render(tab, selection):
+            return callback(tab, "absolute", scope, selection["sv"], selection["year"],
+                            selection["stichtag"], selection["interval"], [])
+
+        for index, tab in enumerate(("graphs", "values", "checks")):
+            with patch("pack.ui.callbacks.forecast_check_charts") as charts:
+                styles = render(tab, scope)[:3]
+                self.assertEqual([style["display"] == "block" for style in styles],
+                                 [other == index for other in range(3)])
+                if tab == "checks":
+                    charts.assert_called_once_with(scope, "absolute")
+                for change in ({"year": 2026}, {"sv": "004"}, {"stichtag": "2025-11-02"}, {"interval": 80}):
+                    styles = render(tab, {**scope, **change})[:3]
+                    self.assertTrue(all(style["display"] == "none" for style in styles))
 
     def test_click_callback_saves_once_per_click(self):
         app = Dash(__name__)

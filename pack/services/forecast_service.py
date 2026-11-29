@@ -14,12 +14,16 @@ from pack.data_access import (
 def prepare_anchor_forecast_plot_dataset(
     sachverhalt: str | None = "000",
     anchor_year: int | str | None = "all",
+    *,
+    exclude_followup_reasons: bool = False,
 ) -> pd.DataFrame:
     """Build a cumulative series for unique anchor-overlap cases by Ladedatum."""
     if not sachverhalt:
         return pd.DataFrame()
 
-    df = load_anchor_cohort_weekly_data(str(sachverhalt), anchor_year)
+    df = load_anchor_cohort_weekly_data(
+        str(sachverhalt), anchor_year, exclude_followup_reasons=exclude_followup_reasons,
+    )
     if df.empty:
         return df
 

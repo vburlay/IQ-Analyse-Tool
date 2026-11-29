@@ -26,6 +26,10 @@ CASE_EXTRA_KEY_SELECT = ", ".join(
          THEN NULL ELSE CAST("{column}" AS VARCHAR) END AS "{column}"'''
     for column in CASE_EXTRA_KEY_COLUMNS
 )
+EXCLUDED_FORECAST_REASONS = ("101", "106", "107")
+FORECAST_REASON_SQL = """COALESCE(TRIM(CAST("/BIC/YBWRWVGRD" AS VARCHAR)), '')"""
+FORECAST_REASON_LIST_SQL = ", ".join(f"'{code}'" for code in EXCLUDED_FORECAST_REASONS)
+
 ANCHOR_YEAR_OVERLAP_SQL = '''CAST("/BIC/YBWRAVON" AS DATE) <= CAST(? AS DATE)
                              AND CAST("/BIC/YBWRABIS" AS DATE) >= CAST(? AS DATE)'''
 
@@ -118,6 +122,9 @@ def load_anchor_monitoring_cases(year: int, *, raw: bool = False) -> pd.DataFram
 def load_anchor_cohort_weekly_data(
     sachverhalt: str = "all",
     anchor_year: int | str | None = "all",
+    *,
+    exclude_followup_reasons: bool = False,
+    connection=None,
 ) -> pd.DataFrame:
     """Load unique anchor-overlap cases grouped by their erstes Ladedatum."""
     selected_sachverhalt = str(sachverhalt or "all")
@@ -135,6 +142,18 @@ def load_anchor_cohort_weekly_data(
     else:
         anchor_filter = f"""AND CAST("/BIC/YBWRABIS" AS DATE) >= DATE '{ANALYSIS_START_YEAR}-01-01'"""
 
+    reason_select = (
+        f", {FORECAST_REASON_SQL} AS followup_reason"
+        if exclude_followup_reasons else ""
+    )
+    reason_aggregate = (
+        ", ARG_MAX(followup_reason, ipl_datum) AS followup_reason"
+        if exclude_followup_reasons else ""
+    )
+    reason_filter = (
+        f"WHERE followup_reason NOT IN ({FORECAST_REASON_LIST_SQL})" if exclude_followup_reasons else ""
+    )
+
     sql = f'''
     WITH selected AS (
         SELECT
@@ -144,6 +163,7 @@ def load_anchor_cohort_weekly_data(
             CAST("/BIC/YBWRELAD" AS DATE) AS erstes_ladedatum,
             TRY_CAST("/BIC/YBWRFTAGE" AS DOUBLE) AS lueckentage,
             STRPTIME(CAST("/BIC/YBWRIPL" AS VARCHAR), '%Y%m%d') AS ipl_datum
+            {reason_select}
         FROM {TABLE_RAW}
         WHERE TRUE
         {sachverhalt_filter}
@@ -155,6 +175,7 @@ def load_anchor_cohort_weekly_data(
             ANY_VALUE(erstes_ladedatum) AS erstes_ladedatum,
             MAX(erstes_ladedatum) AS latest_load_date,
             ARG_MAX(lueckentage, ipl_datum) AS lueckentage
+            {reason_aggregate}
         FROM selected
         GROUP BY bw_case_id, ankerbeginn, {CASE_EXTRA_KEY_SQL}
     )
@@ -167,10 +188,11 @@ def load_anchor_cohort_weekly_data(
         COUNT(*) AS FAELLE,
         MAX(latest_load_date) AS data_cutoff
     FROM latest_cases
+    {reason_filter}
     GROUP BY 1
     ORDER BY 1
     '''
-    df = duck_query_df(sql, params)
+    df = duck_query_df(sql, params) if connection is None else connection.execute(sql, params).df()
     if df.empty:
         return df
 
@@ -184,6 +206,8 @@ def load_anchor_cohort_weekly_data(
 def load_anchor_cohort_case_data(
     sachverhalt: str = "all",
     anchor_year: int | str | None = "all",
+    *,
+    exclude_followup_reasons: bool = False,
 ) -> pd.DataFrame:
     """Return one latest record per selected case for diagnostics."""
     selected_sachverhalt = str(sachverhalt or "all")
@@ -201,6 +225,11 @@ def load_anchor_cohort_case_data(
           AND CAST("/BIC/YBWRABIS" AS DATE) >= DATE '{selected_year}-01-01'
         '''
 
+    reason_select = f", {FORECAST_REASON_SQL} AS followup_reason" if exclude_followup_reasons else ""
+    reason_filter = (
+        f"HAVING ARG_MAX(followup_reason, ipl_datum) NOT IN ({FORECAST_REASON_LIST_SQL})"
+        if exclude_followup_reasons else ""
+    )
     sql = f'''
     WITH selected AS (
         SELECT
@@ -210,6 +239,7 @@ def load_anchor_cohort_case_data(
             CAST("/BIC/YBWRELAD" AS DATE) AS erstes_ladedatum,
             TRY_CAST("/BIC/YBWRFTAGE" AS DOUBLE) AS lueckentage,
             STRPTIME(CAST("/BIC/YBWRIPL" AS VARCHAR), '%Y%m%d') AS ipl_datum
+            {reason_select}
         FROM {TABLE_RAW}
         WHERE TRUE
         {sachverhalt_filter}
@@ -223,6 +253,7 @@ def load_anchor_cohort_case_data(
         ARG_MAX(lueckentage, ipl_datum) AS lueckentage
     FROM selected
     GROUP BY bw_case_id, ankerbeginn, {CASE_EXTRA_KEY_SQL}
+    {reason_filter}
     ORDER BY erstes_ladedatum, bw_case_id, ankerbeginn
     '''
     df = duck_query_df(sql, params)
@@ -312,7 +343,9 @@ def get_latest_ipl_value() -> str:
     return str(dt.date()) if pd.notna(dt) else str(value)
 
 
-def load_anomaly_raw_records(week, anchor_year, sachverhalt, expected_cases, expected_days):
+def load_anomaly_raw_records(
+    week, anchor_year, sachverhalt, expected_cases, expected_days, *, exclude_followup_reasons=False,
+):
     """Return unaggregated latest source records matching the selected weekly cohort.
 
     Exact duplicate snapshots are represented once. Conflicting latest records
@@ -323,11 +356,13 @@ def load_anomaly_raw_records(week, anchor_year, sachverhalt, expected_cases, exp
         raise ValueError("Die ausgewählte Anomalie muss eine Kalenderwoche bezeichnen.")
     return load_forecast_actual_records(
         week_start, week_start + pd.Timedelta(days=7), anchor_year, sachverhalt,
-        expected_cases, expected_days,
+        expected_cases, expected_days, exclude_followup_reasons=exclude_followup_reasons,
     )
 
 
-def load_forecast_actual_records(start, end, anchor_year, sachverhalt, expected_cases, expected_days):
+def load_forecast_actual_records(
+    start, end, anchor_year, sachverhalt, expected_cases, expected_days, *, exclude_followup_reasons=False,
+):
     from pack.config import RAW_BESTAND_COLUMNS
 
     params = []
@@ -373,6 +408,9 @@ def load_forecast_actual_records(start, end, anchor_year, sachverhalt, expected_
             "Mehrere unterschiedliche Rohdatensätze im letzten IPL je Fall. "
             "Für eine eindeutige Auswahl fehlt ein zusätzlicher Quellschlüssel."
         )
+    if exclude_followup_reasons:
+        reasons = result["/BIC/YBWRWVGRD"].astype("string").str.strip()
+        result = result.loc[~reasons.isin(EXCLUDED_FORECAST_REASONS)]
     days = pd.to_numeric(result["/BIC/YBWRFTAGE"], errors="raise").sum()
     if len(result) != int(expected_cases) or abs(float(days) - float(expected_days)) > 0.001:
         raise ValueError(

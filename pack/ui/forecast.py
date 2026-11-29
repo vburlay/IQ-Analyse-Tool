@@ -6,9 +6,11 @@ import pandas as pd
 import plotly.graph_objects as go
 from dash import html, dcc
 
-from pack.forecast_runs import ALL_ANCHOR_YEARS, load_forecast_runs, load_forecast_value_history
+from pack.forecast_runs import ALL_ANCHOR_YEARS, ForecastRun, load_forecast_runs, load_forecast_value_history, matching_forecast_runs
 from pack.config import ANALYSIS_START_YEAR, RAW_BESTAND_DISPLAY_COLUMNS
 from pack.ui.styles import *
+from pack.ui.forecast_checks import forecast_check_panel
+from pack.services.forecast_check_service import prepare_next_load_check
 from pack.ui.components import (
     section_title,
     make_grid,
@@ -315,7 +317,7 @@ def anchor_graph_components(df_filtered, forecast_result, stichtag, selected_yea
 
 def forecast_values_data(dataset, result, target, year, sachverhalt, calculated_at):
     rows = []
-    context = {"year": year, "sv": sachverhalt, "rows": rows}
+    context = {"year": year, "sv": sachverhalt, "rows": rows, "exclude_followup_reasons": True}
     if dataset.empty:
         return context
     visible, start, end = prepare_anchor_forecast_display_data(dataset, year, target)
@@ -361,9 +363,7 @@ def forecast_values_data(dataset, result, target, year, sachverhalt, calculated_
 
 
 def forecast_value_history_rows(history, current, current_run_id=None):
-    if not history:
-        return [{**row, "year": str(current["year"]), "sv": current["sv"]} for row in current["rows"]]
-    return [
+    saved = [
         {
             **row,
             "id": row["id"] if run_id == current_run_id else f"{run_id}:{row['id']}",
@@ -371,10 +371,22 @@ def forecast_value_history_rows(history, current, current_run_id=None):
             "sv": snapshot["sv"],
             "calculated": created_at.strftime("%d.%m.%Y %H:%M:%S"),
             "archived": run_id != current_run_id,
+            "origin": (
+                "Aktuelle Grafik" if run_id == current_run_id
+                else "Historie" if snapshot.get("exclude_followup_reasons") else "Historie (ohne Grundfilter)"
+            ),
+            "exclude_followup_reasons": snapshot.get("exclude_followup_reasons", False),
         }
         for run_id, created_at, snapshot in history
         for row in snapshot["rows"]
     ]
+    if current_run_id is not None:
+        return saved
+    return [
+        {**row, "year": str(current["year"]), "sv": current["sv"], "origin": "Aktuelle Grafik",
+         "exclude_followup_reasons": current.get("exclude_followup_reasons", False)}
+        for row in current["rows"]
+    ] + saved
 
 
 def forecast_evidence_grid():
@@ -401,7 +413,7 @@ def forecast_values_panel(data, saved_history):
          **({"tooltipField": "target", "sort": "asc"} if field == "week" else {})}
         for field, label, width in (
             ("week", "Woche", 150), ("calculated", "Berechnet am", 170), ("status", "Status", 100),
-            ("year", "Ankerjahr", 110), ("sv", "Sachverhalt", 125),
+            ("year", "Ankerjahr", 110), ("sv", "Sachverhalt", 125), ("origin", "Quelle", 145),
         )
     ]
     column_defs = [
@@ -451,7 +463,9 @@ def forecast_values_panel(data, saved_history):
 def render_forecast_tab():
     default_sachverhalt = "000"
     default_year = pd.Timestamp.today().year
-    df_init = prepare_anchor_forecast_plot_dataset(default_sachverhalt, default_year)
+    df_init = prepare_anchor_forecast_plot_dataset(
+        default_sachverhalt, default_year, exclude_followup_reasons=True,
+    )
     last_date = pd.to_datetime(df_init.get("IPL"), errors="coerce").max() if not df_init.empty else pd.Timestamp.today()
     stichtag_default = (
         pd.Timestamp(year=pd.Timestamp.today().year + 1, month=2, day=1)
@@ -465,11 +479,22 @@ def render_forecast_tab():
         default_year,
         dataset=df_init,
     )
-    detail_rows, detail_cols = forecast_detail_grid_data(load_forecast_runs())
+    scope = {"year": default_year, "sv": default_sachverhalt, "stichtag": str(stichtag_default), "interval": 80}
+    preview = None
+    if initial_result["forecast"] is not None and stichtag_default > initial_result["data_cutoff"]:
+        initial_run = ForecastRun.from_result(initial_result, stichtag_default, default_year, default_sachverhalt)
+        preview = prepare_next_load_check(initial_run, df_init, initial_result)
+    if preview is not None:
+        _, week, cases, days = preview
+        scope["preview"] = {"week": week.isoformat(), "cases": cases, "days": days}
+    runs = matching_forecast_runs(load_forecast_runs(), scope)
+    detail_rows, detail_cols = forecast_detail_grid_data(runs)
+    saved_values = load_forecast_value_history([run.run_id for run in runs])
 
     page = html.Div(
         [
             dcc.Store(id="forecast-form-id", data=str(uuid4())),
+            dcc.Store(id="forecast-applied-scope", data=scope),
             html.Div(
                 [
                     html.Div(
@@ -556,6 +581,7 @@ def render_forecast_tab():
                 style=CONTROL_ROW_STYLE,
             ),
             html.Div(id="forecast-calculation-message", role="alert"),
+            html.Div(id="forecast-scope-message", role="status", style=SECTION_STYLE),
 
             html.Div(
                 [
@@ -567,7 +593,7 @@ def render_forecast_tab():
                     html.Div(
                         "Eindeutige Fälle, deren Ankerzeitraum das ausgewählte Jahr überschneidet. "
                         "Die Zeitachse zeigt das erste Ladedatum. Illustrative Prognose auf Basis "
-                        "der lokal gespeicherten Daten.",
+                        "der lokal gespeicherten Daten, ohne Folgegründe 101, 106 und 107.",
                         id="forecast-section-description",
                         style={
                             "fontSize": "15px",
@@ -641,8 +667,13 @@ def render_forecast_tab():
         dcc.Tabs(id="forecast-view", value="graphs", children=[
             dcc.Tab(label="Grafiken", value="graphs", style=tab_style, selected_style=tab_style),
             dcc.Tab(label="Werte & Nachweis", value="values", style=tab_style, selected_style=tab_style),
+            dcc.Tab(label="Prognoseabgleich", value="checks", style=tab_style, selected_style=tab_style),
         ], style=SECTION_STYLE),
         html.Div(page.children[-3:], id="forecast-graphs-panel"),
-        forecast_values_panel(values, load_forecast_value_history()),
+        forecast_values_panel(values, saved_values),
+        html.Div(
+            forecast_check_panel(), id="forecast-check-panel",
+            style={**SECTION_STYLE, "display": "none"},
+        ),
     ]
     return page

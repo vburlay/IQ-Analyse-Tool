@@ -21,8 +21,9 @@ from pack.config import (
     WVGRD_LENGTH,
 )
 
-from pack.data_access import database_connection
+from pack.data_access import FORECAST_REASON_LIST_SQL, database_connection
 from pack.forecast_runs import SCHEMA, clear_forecast_runs
+from pack.services.forecast_check_service import record_next_load_actuals
 from pack.services.quality_service import HANA_CONTROL_TABLE
 
 
@@ -102,7 +103,7 @@ def validate_raw_bestand(data: pd.DataFrame) -> pd.DataFrame:
     return validated
 
 
-def _replace_raw_data(data: pd.DataFrame) -> None:
+def _replace_raw_data(data: pd.DataFrame, *, sap_refresh=False) -> None:
     controls = data.attrs.get("hana_controls")
     Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
     with database_connection(path=DB_PATH) as connection:
@@ -136,6 +137,8 @@ def _replace_raw_data(data: pd.DataFrame) -> None:
                 )
                 connection.execute(f"INSERT INTO {HANA_CONTROL_TABLE} VALUES (?, ?)", controls)
             connection.execute(SCHEMA)
+            if sap_refresh:
+                record_next_load_actuals(connection)
             connection.commit()
         except Exception:
             connection.rollback()
@@ -207,7 +210,8 @@ def _load_hana_frame(username: str, password: str) -> pd.DataFrame:
                SUM(CAST("/BIC/YBWRFTAGE" AS DECIMAL(38, 6))) OVER () AS CONTROL_DAYS
         FROM {source_sql}
         WHERE "/BIC/YBWRSEL" = ? AND "/BIC/YBWRIQIQ" = ?
-          AND COALESCE(TRIM("{WVGRD_COLUMN}"), '') NOT IN ('101', '106', '107')
+          AND COALESCE(TRIM(CAST("{WVGRD_COLUMN}" AS NVARCHAR(32))), '')
+                NOT IN ({FORECAST_REASON_LIST_SQL})
           AND CASE
                 WHEN "/BIC/YBWRABIS" < "/BIC/YBWRAVON"
                  AND COALESCE(TRIM(CAST("{MSD_COLUMN}" AS NVARCHAR(32))), '')
@@ -258,5 +262,5 @@ def _load_hana_frame(username: str, password: str) -> pd.DataFrame:
 def refresh_from_hana(username: str, password: str) -> int:
     """Load HANA data and atomically replace local raw_bestand on success."""
     fresh_data = validate_raw_bestand(_load_hana_frame(username, password))
-    _replace_raw_data(fresh_data)
+    _replace_raw_data(fresh_data, sap_refresh=True)
     return len(fresh_data)
