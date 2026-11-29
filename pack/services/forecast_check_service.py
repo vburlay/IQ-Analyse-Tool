@@ -1,0 +1,101 @@
+from datetime import timedelta
+
+import pandas as pd
+
+from pack.config import TABLE_RAW
+from pack.data_access import database_connection, load_anchor_cohort_weekly_data
+from pack.forecast_runs import ALL_ANCHOR_YEARS
+from pack.services.forecast_service import calculate_stichtag_forecast
+
+
+def _latest_ipl(connection):
+    return connection.execute(f"""
+        SELECT MAX(TRY_STRPTIME(CAST("/BIC/YBWRIPL" AS VARCHAR), '%Y%m%d'))::DATE
+        FROM "{TABLE_RAW}"
+    """).fetchone()[0]
+
+
+def prepare_next_load_check(run, dataset=None, result=None):
+    year = "all" if run.ankerjahr == ALL_ANCHOR_YEARS else run.ankerjahr
+    with database_connection(read_only=True) as connection:
+        base_ipl = _latest_ipl(connection)
+        if dataset is None:
+            dataset = load_anchor_cohort_weekly_data(
+                run.sachverhalt, year, exclude_followup_reasons=True, connection=connection,
+            )
+    if base_ipl is None or dataset.empty:
+        return None
+
+    target_week = base_ipl + timedelta(days=7 - base_ipl.weekday())
+    if (target_week + timedelta(days=6) > run.stichtag
+            or run.created_at.date() >= target_week + timedelta(days=7)
+            or dataset["IPL_dt"].max().date() >= target_week):
+        return None
+
+    if result is None:
+        result = calculate_stichtag_forecast(
+            run.sachverhalt, run.stichtag.isoformat(), run.interval_level * 100,
+            year, dataset=dataset,
+        )
+    if result["forecast"] is None:
+        return None
+
+    increments = []
+    for series in ("case_future", "future"):
+        points = result[series].set_index("date")["forecast"].diff()
+        increments.append(round(points.loc[pd.Timestamp(target_week)]))
+    return (base_ipl, target_week, *increments)
+
+
+
+def record_next_load_actuals(connection):
+    """Freeze the first matching SAP delivery in the same transaction as its import."""
+    actual_ipl = _latest_ipl(connection)
+    if actual_ipl is None:
+        return
+    week = actual_ipl - timedelta(days=actual_ipl.weekday())
+    pending = connection.execute("""
+        SELECT run_id, ankerjahr, sachverhalt FROM forecast_load_checks
+        JOIN forecast_runs USING (run_id)
+        WHERE actual_ipl IS NULL AND base_ipl < ? AND target_week = ?
+    """, [actual_ipl, week]).fetchall()
+    totals = {}
+    for run_id, year, sachverhalt in pending:
+        year = "all" if year == ALL_ANCHOR_YEARS else year
+        scope = (year, sachverhalt)
+        if scope not in totals:
+            data = load_anchor_cohort_weekly_data(
+                sachverhalt, year, exclude_followup_reasons=True, connection=connection,
+            )
+            if data.empty:
+                totals[scope] = (0, 0)
+            else:
+                observed = data.loc[data["IPL_dt"] == pd.Timestamp(week)]
+                totals[scope] = (
+                    int(observed["FAELLE"].sum()), round(observed["TAGEN"].clip(lower=0).sum()),
+                )
+        cases, days = totals[scope]
+        connection.execute("""
+            UPDATE forecast_load_checks
+            SET actual_ipl = ?, actual_cases = ?, actual_days = ?
+            WHERE run_id = ?
+        """, [actual_ipl, cases, days, run_id])
+
+
+def load_forecast_checks(sachverhalt, *, year=None, stichtag=None, interval=None):
+    year = ALL_ANCHOR_YEARS if year == "all" else year
+    with database_connection(read_only=True) as connection:
+        return connection.execute("""
+            SELECT ankerjahr, target_week, actual_ipl, created_at,
+                   predicted_cases, predicted_days, actual_cases, actual_days
+            FROM forecast_load_checks JOIN forecast_runs USING (run_id)
+            WHERE sachverhalt = ?
+              AND (? IS NULL OR ankerjahr = ?)
+              AND (? IS NULL OR forecast_runs.stichtag = CAST(? AS DATE))
+              AND (? IS NULL OR interval_level = ?)
+            QUALIFY ROW_NUMBER() OVER (
+                PARTITION BY ankerjahr, target_week
+                ORDER BY (actual_ipl IS NOT NULL) DESC, created_at DESC, run_id DESC
+            ) = 1
+            ORDER BY target_week, ankerjahr
+        """, [sachverhalt, year, year, stichtag, stichtag, interval, interval]).df()
