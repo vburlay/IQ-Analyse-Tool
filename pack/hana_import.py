@@ -22,7 +22,7 @@ from pack.config import (
     WVGRD_LENGTH,
 )
 
-from pack.data_access import FORECAST_REASON_LIST_SQL, database_connection
+from pack.data_access import database_connection
 from pack.forecast_runs import SCHEMA, clear_forecast_runs
 from pack.services.forecast_check_service import record_next_load_actuals
 from pack.services.quality_service import HANA_CONTROL_TABLE
@@ -238,8 +238,6 @@ def _load_hana_frame(username: str, password: str) -> pd.DataFrame:
                SUM(CAST("/BIC/YBWRFTAGE" AS DECIMAL(38, 6))) OVER () AS CONTROL_DAYS
         FROM {source_sql}
         WHERE "/BIC/YBWRSEL" = ? AND "/BIC/YBWRIQIQ" = ?
-          AND COALESCE(TRIM(CAST("{WVGRD_COLUMN}" AS NVARCHAR(32))), '')
-                NOT IN ({FORECAST_REASON_LIST_SQL})
           AND CASE
                 WHEN "/BIC/YBWRABIS" < "/BIC/YBWRAVON"
                  AND COALESCE(TRIM(CAST("{MSD_COLUMN}" AS NVARCHAR(32))), '')

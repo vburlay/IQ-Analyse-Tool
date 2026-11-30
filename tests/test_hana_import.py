@@ -13,7 +13,7 @@ from pack.hana_import import (
 
 
 class HanaImportTests(unittest.TestCase):
-    def test_hana_filter_excludes_followup_codes_and_still_checks_msd(self):
+    def test_hana_filter_includes_followup_codes_and_still_checks_msd(self):
         connection = duckdb.connect()
         self.addCleanup(connection.close)
         connection.execute("CREATE SCHEMA sap")
@@ -44,8 +44,8 @@ class HanaImportTests(unittest.TestCase):
             patch("hdbcli.dbapi.connect", return_value=connection),
         ):
             frame = _load_hana_frame("test", "test")
-        self.assertEqual(set(frame["/BIC/YBWRFTAGE"]), {"10", "40", "50"})
-        self.assertEqual(frame.attrs["hana_controls"], (3, 100))
+        self.assertEqual(set(frame["/BIC/YBWRFTAGE"]), {"1", "2", "3", "10", "20", "21", "22", "30", "40", "50"})
+        self.assertEqual(frame.attrs["hana_controls"], (10, 199))
 
     def test_validation_requires_all_application_columns(self):
         with self.assertRaises(HanaImportError):
