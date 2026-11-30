@@ -58,13 +58,13 @@ class HanaImportTests(unittest.TestCase):
         values["/BIC/YBWRABIS"] = ["02.04.2025"]
         values["/BIC/YBWRFTAGE"] = ["10"]
         values["/BIC/YBWRMSD"] = ["20250502"]
-        values["/BIC/YBWRWVGRD"] = ["001"]
+        values["/BIC/YBWRWVGRD"] = [" 106 "]
         data = pd.DataFrame(values)
         result = validate_raw_bestand(data)
         self.assertEqual(list(result.columns), list(RAW_BESTAND_COLUMNS))
         self.assertEqual(result["/BIC/YBWRABIS"].iloc[0].isoformat(), "2025-04-02")
         self.assertEqual(result["/BIC/YBWRMSD"].iloc[0].isoformat(), "2025-05-02")
-        self.assertEqual(result["/BIC/YBWRWVGRD"].iloc[0], "001")
+        self.assertEqual(result["/BIC/YBWRWVGRD"].iloc[0], "106")
 
     def test_validation_rejects_load_date_before_anchor_start(self):
         values = {column: ["x"] for column in RAW_BESTAND_COLUMNS}
@@ -73,7 +73,7 @@ class HanaImportTests(unittest.TestCase):
         values["/BIC/YBWRABIS"] = ["20250402"]
         values["/BIC/YBWRFTAGE"] = ["10"]
         values["/BIC/YBWRMSD"] = ["20250502"]
-        values["/BIC/YBWRWVGRD"] = ["001"]
+        values["/BIC/YBWRWVGRD"] = [" 106 "]
         with self.assertRaisesRegex(HanaImportError, "liegt vor Ankerbeginn"):
             validate_raw_bestand(pd.DataFrame(values))
 

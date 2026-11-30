@@ -64,7 +64,7 @@ def validate_raw_bestand(data: pd.DataFrame) -> pd.DataFrame:
             raise HanaImportError(f"{column}: maximal {CASE_EXTRA_KEY_LENGTH} Zeichen erlaubt.")
         validated[column] = values
 
-    reason = validated[WVGRD_COLUMN].astype("string")
+    reason = validated[WVGRD_COLUMN].astype("string").str.strip()
     if reason.str.len().gt(WVGRD_LENGTH).any():
         raise HanaImportError(f"{WVGRD_COLUMN}: maximal {WVGRD_LENGTH} Zeichen erlaubt.")
     validated[WVGRD_COLUMN] = reason
