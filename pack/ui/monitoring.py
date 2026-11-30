@@ -120,12 +120,12 @@ def monitoring_chart_labels(year, date_basis):
         selected_year = int(year) if year is not None else date.today().year
         return (
             f"Lückentage im Ankerjahr {selected_year} nach Woche der ersten Ladung",
-            "Fälle mit Ankerzeitraum im gewählten Jahr, jeweils mit dem letzten IPL innerhalb der Auswahl. "
+            "Alle archivierten SAP-Datensätze, deren Ankerzeitraum das gewählte Jahr überschneidet. "
             "Das erste Ladedatum kann außerhalb des Ankerjahres liegen. Die Wochenwerte sind nicht kumuliert.",
         )
     return (
         "Lückentage nach Woche der ersten Ladung",
-        "Ein Punkt zeigt die Lückentage der in dieser Woche erstmals geladenen Datensätze. "
+        "Je Woche werden alle archivierten SAP-Datensätze mit diesem ersten Ladedatum summiert. "
         "Wochenwerte, nicht kumuliert. Wochen ohne Datensätze erscheinen als Lücken in der Linie.",
     )
 

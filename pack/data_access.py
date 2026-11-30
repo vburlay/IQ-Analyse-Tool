@@ -15,6 +15,7 @@ from pack.config import (
     DB_PATH,
     DB_RETRIES,
     DB_RETRY_DELAY,
+    TABLE_IPL_HISTORY,
     TABLE_RAW,
 )
 
@@ -66,6 +67,14 @@ def duck_query_df(
     raise RuntimeError("DuckDB query failed without captured exception.")
 
 
+def monitoring_archive_table():
+    with database_connection(read_only=True) as connection:
+        exists = connection.execute(
+            "SELECT 1 FROM information_schema.tables WHERE table_name = ?", [TABLE_IPL_HISTORY],
+        ).fetchone()
+    return TABLE_IPL_HISTORY if exists else TABLE_RAW
+
+
 def load_raw_weekly_data(sachverhalt: str = "all") -> pd.DataFrame:
     """Aggregate raw Lückentage by IPL for one Sachverhalt or for all values."""
     selected = str(sachverhalt or "all")
@@ -73,7 +82,7 @@ def load_raw_weekly_data(sachverhalt: str = "all") -> pd.DataFrame:
     SELECT
         STRFTIME(STRPTIME(CAST("/BIC/YBWRIPL" AS VARCHAR), '%Y%m%d'), '%Y-%m-%d') AS IPL,
         SUM(TRY_CAST("/BIC/YBWRFTAGE" AS DOUBLE)) AS TAGEN
-    FROM {TABLE_RAW}
+    FROM {monitoring_archive_table()}
     WHERE (? = 'all' OR CAST("/BIC/YBWRSV" AS VARCHAR) = ?)
     GROUP BY 1
     ORDER BY 1
@@ -90,30 +99,19 @@ def load_raw_weekly_data(sachverhalt: str = "all") -> pd.DataFrame:
 
 
 def load_anchor_monitoring_cases(year: int, *, raw: bool = False) -> pd.DataFrame:
-    """Select a single source version for each case overlapping the anchor year."""
-    source_fields = f"* EXCLUDE ({CASE_EXTRA_KEY_SQL})," if raw else ""
+    """Select every archived SAP row with an anchor period overlapping the year."""
+    source = monitoring_archive_table()
+    source_fields = "*," if raw else ""
     return duck_query_df(
         f'''
-        WITH eligible AS (
-            SELECT
-                {source_fields}
-                "/B99/S_BWPKKD" AS case_id,
-                CAST("/BIC/YBWRAVON" AS DATE) AS anchor_start,
-                {CASE_EXTRA_KEY_SELECT},
-                CAST("/BIC/YBWRELAD" AS DATE) AS first_load,
-                CAST("/BIC/YBWRIPL" AS VARCHAR) AS ipl,
-                CAST("/BIC/YBWRSV" AS VARCHAR) AS SV,
-                CAST("/BIC/YBWRERGBN" AS VARCHAR) AS Ergebnis,
-                TRY_CAST("/BIC/YBWRFTAGE" AS DOUBLE) AS days
-            FROM {TABLE_RAW}
-            WHERE {ANCHOR_YEAR_OVERLAP_SQL}
-        )
-        SELECT {"*" if raw else "first_load, SV, Ergebnis, days"}
-        FROM eligible
-        QUALIFY ROW_NUMBER() OVER (
-            PARTITION BY case_id, anchor_start, {CASE_EXTRA_KEY_SQL}
-            ORDER BY ipl DESC NULLS LAST, first_load, days, SV, Ergebnis
-        ) = 1
+        SELECT
+            {source_fields}
+            CAST("/BIC/YBWRELAD" AS DATE) AS first_load,
+            CAST("/BIC/YBWRSV" AS VARCHAR) AS SV,
+            CAST("/BIC/YBWRERGBN" AS VARCHAR) AS Ergebnis,
+            TRY_CAST("/BIC/YBWRFTAGE" AS DOUBLE) AS days
+        FROM "{source}"
+        WHERE {ANCHOR_YEAR_OVERLAP_SQL}
         ''',
         [f"{year}-12-31", f"{year}-01-01"],
     )

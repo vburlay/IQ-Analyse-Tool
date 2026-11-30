@@ -4,7 +4,7 @@ import json
 import numpy as np
 import pandas as pd
 
-from pack.config import CASE_KEY_COLUMNS, EURO_PER_LUECKENTAG, RAW_BESTAND_COLUMNS, TABLE_RAW
+from pack.config import CASE_KEY_COLUMNS, EURO_PER_LUECKENTAG, RAW_BESTAND_COLUMNS
 from pack.data_access import (
     ANCHOR_YEAR_OVERLAP_SQL,
     duck_query_df,
@@ -12,6 +12,7 @@ from pack.data_access import (
     get_latest_ipl_value,
     load_anchor_monitoring_cases,
     load_raw_weekly_data,
+    monitoring_archive_table,
 )
 from pack.services.quality_service import DISPLAY_DATES, parse_source_date, text_filter_mask
 
@@ -87,21 +88,20 @@ def get_monitoring_chart_data(
         df["Vollstaendige_Woche"] = True
         return df[["x", "TAGEN", "Kalendertage", "Vollstaendige_Woche"]]
 
-    start_date = f"{selected_year}-01-01"
-    end_date = f"{selected_year + 1}-01-01"
+    date_filter, params = monitoring_date_filter(selected_year, date_basis)
+    source = monitoring_archive_table()
     df = duck_query_df(
-        '''
+        f'''
         SELECT
             MIN(CAST("/BIC/YBWRELAD" AS DATE)) AS x,
             SUM(TRY_CAST("/BIC/YBWRFTAGE" AS DOUBLE)) AS TAGEN,
             COUNT(DISTINCT CAST("/BIC/YBWRELAD" AS DATE)) AS Kalendertage
-        FROM raw_bestand
-        WHERE CAST("/BIC/YBWRELAD" AS DATE) >= CAST(? AS DATE)
-          AND CAST("/BIC/YBWRELAD" AS DATE) < CAST(? AS DATE)
+        FROM "{source}"
+        WHERE {date_filter}
         GROUP BY DATE_TRUNC('week', CAST("/BIC/YBWRELAD" AS DATE))
         ORDER BY 1
         ''',
-        [start_date, end_date],
+        params,
     )
     if df.empty:
         return pd.DataFrame(columns=["x", "TAGEN", "Kalendertage", "Vollstaendige_Woche"])
@@ -141,7 +141,7 @@ def monitoring_date_filter(year, date_basis):
 
 def get_monitoring_source_rows(year, date_basis, sachverhalt, field="SV"):
     date_filter, params = monitoring_date_filter(year, date_basis)
-    if date_basis == "anchor" and field != "SV":
+    if date_basis == "anchor":
         return anchor_dso_cell_rows(year, sachverhalt, field)
 
     if sachverhalt != "Gesamtergebnis":
@@ -168,14 +168,14 @@ def get_monitoring_source_rows(year, date_basis, sachverhalt, field="SV"):
         params.extend(RESULT_LABELS)
     columns = ", ".join(f'"{column}"' for column in RAW_BESTAND_COLUMNS)
     day_projection = ', TRY_CAST("/BIC/YBWRFTAGE" AS BIGINT) AS days' if field != "SV" else ""
+    source = monitoring_archive_table()
     return duck_query_df(
-        f'SELECT {columns}{day_projection} FROM "{TABLE_RAW}" WHERE {date_filter}',
+        f'SELECT {columns}{day_projection} FROM "{source}" WHERE {date_filter}',
         params,
     )
 
 
 def anchor_dso_cell_rows(year, sachverhalt, field):
-    # Select the latest version first, just as in the pivot, before filtering the cell.
     cases = load_anchor_monitoring_cases(year, raw=True)
     if sachverhalt != "Gesamtergebnis":
         cases = cases.loc[cases["SV"].fillna("(leer)").eq(sachverhalt)]
@@ -185,7 +185,7 @@ def anchor_dso_cell_rows(year, sachverhalt, field):
         return cases.loc[~cases["Ergebnis"].isin(RESULT_LABELS)]
     if field in ("Ertrag", "11 Euro pro Tag"):
         return cases.loc[cases["Ergebnis"].isin(ERTRAG_CODES)]
-    if field in ("Potential", "Ertragsanteil", "Potential_x_Ertragsanteil",
+    if field in ("SV", "Potential", "Ertragsanteil", "Potential_x_Ertragsanteil",
                  "Potential_x_Ertragsanteil-Euro"):
         return cases
     raise ValueError("Unbekannte Spalte der Kreuztabelle")
@@ -233,13 +233,14 @@ def get_monitoring_grid_data(
         cases = load_anchor_monitoring_cases(selected_year) if anchor_cases is None else anchor_cases
         aggregated = cases.groupby(["SV", "Ergebnis"], as_index=False, dropna=False).agg(Lueckentage=("days", "sum"))
     else:
+        source = monitoring_archive_table()
         aggregated = duck_query_df(
             f'''
             SELECT
                 CAST("/BIC/YBWRSV" AS VARCHAR) AS SV,
                 CAST("/BIC/YBWRERGBN" AS VARCHAR) AS Ergebnis,
                 SUM(TRY_CAST("/BIC/YBWRFTAGE" AS BIGINT)) AS Lueckentage
-            FROM raw_bestand
+            FROM "{source}"
             WHERE {date_filter}
             GROUP BY 1, 2
             ORDER BY 1, 2

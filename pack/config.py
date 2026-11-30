@@ -18,6 +18,7 @@ DB_PATH = str(BASE_DIR / "data" / "iq_analyse.db")
 # ============================================================
 
 TABLE_RAW = "raw_bestand"
+TABLE_IPL_HISTORY = "raw_bestand_ipl_history"
 
 # Earliest reporting year; source history remains available for cohort calculations.
 ANALYSIS_START_YEAR = 2024

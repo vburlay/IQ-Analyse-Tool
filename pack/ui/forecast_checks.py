@@ -104,16 +104,31 @@ def forecast_check_charts(scope, unit):
     data = load_forecast_checks(
         scope["sv"], year=scope["year"], stichtag=scope["stichtag"], interval=scope["interval"] / 100,
     )
-    preview = scope.get("preview") if data.empty else None
+    preview = scope.get("preview") if data.empty or scope.get("show_preview") else None
+    preview_section = []
     if preview:
         year = scope["year"]
-        data = pd.DataFrame([{
+        week = pd.Timestamp(preview["week"])
+        sunday = week + timedelta(days=6)
+        preview_data = pd.DataFrame([{
             "ankerjahr": 0 if year == "all" else int(year),
-            "target_week": pd.Timestamp(preview["week"]),
             "actual_ipl": pd.NaT,
             "predicted_cases": preview["cases"], "predicted_days": preview["days"],
             "actual_cases": None, "actual_days": None,
         }])
+        preview_section = [
+            html.P(
+                "Vorschau. Mit „Prognose berechnen“ wird die Wochenprognose für den SAP-Abgleich gespeichert.",
+                style={"color": TEXT_MUTED},
+            ),
+            html.H4(f"Woche {week:%d.%m.%Y} bis {sunday:%d.%m.%Y}", style={"margin": "12px 0 0"}),
+            _chart_row([_first_check(preview_data, *metric) for metric in METRICS]),
+        ]
+        if data.empty:
+            return preview_section + [
+                html.P("Der Verlauf erscheint ab zwei abgeglichenen Wochen.", style={"color": TEXT_MUTED}),
+            ]
+        preview_section.append(html.H4("Gespeicherter SAP-Abgleich"))
     if data.empty:
         return html.P(
             "Für diese Auswahl liegt kein gespeicherter Vergleichslauf vor. "
@@ -135,11 +150,7 @@ def forecast_check_charts(scope, unit):
                style={"color": TEXT_MUTED})
         if not pending.empty else None
     )
-    return [
-        html.P(
-            "Vorschau. Mit „Prognose berechnen“ wird die Wochenprognose für den SAP-Abgleich gespeichert.",
-            style={"color": TEXT_MUTED},
-        ) if preview else None,
+    return preview_section + [
         html.H4(f"Woche {week:%d.%m.%Y} bis {sunday:%d.%m.%Y}", style={"margin": "12px 0 0"}),
         _chart_row([_first_check(latest, *metric) for metric in METRICS]),
         pending_note,

@@ -16,6 +16,7 @@ from pack.config import (
     HANA_TABLE,
     MSD_COLUMN,
     RAW_BESTAND_COLUMNS,
+    TABLE_IPL_HISTORY,
     TABLE_RAW,
     WVGRD_COLUMN,
     WVGRD_LENGTH,
@@ -103,12 +104,36 @@ def validate_raw_bestand(data: pd.DataFrame) -> pd.DataFrame:
     return validated
 
 
+def _preserve_ipl_snapshots(connection, *, update_latest=False):
+    ipl = '"/BIC/YBWRIPL"'
+    connection.execute(f"""
+        CREATE TABLE IF NOT EXISTS "{TABLE_IPL_HISTORY}" AS
+        SELECT * FROM "{TABLE_RAW}" WHERE FALSE
+    """)
+    if update_latest:
+        connection.execute(f"""
+            DELETE FROM "{TABLE_IPL_HISTORY}"
+            WHERE {ipl} = (SELECT MAX({ipl}) FROM "{TABLE_RAW}")
+        """)
+    connection.execute(f"""
+        INSERT INTO "{TABLE_IPL_HISTORY}" BY NAME
+        SELECT * FROM "{TABLE_RAW}"
+        WHERE {ipl} IS NOT NULL AND {ipl} NOT IN (
+            SELECT DISTINCT {ipl} FROM "{TABLE_IPL_HISTORY}"
+        )
+    """)
+
+
 def _replace_raw_data(data: pd.DataFrame, *, sap_refresh=False) -> None:
     controls = data.attrs.get("hana_controls")
     Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
     with database_connection(path=DB_PATH) as connection:
         connection.begin()
         try:
+            if sap_refresh and connection.execute(
+                "SELECT 1 FROM information_schema.tables WHERE table_name = ?", [TABLE_RAW],
+            ).fetchone():
+                _preserve_ipl_snapshots(connection)
             connection.register("raw_bestand_import", data)
             columns_sql = ", ".join(
                 f'CAST("{column}" AS DATE) AS "{column}"'
@@ -137,6 +162,7 @@ def _replace_raw_data(data: pd.DataFrame, *, sap_refresh=False) -> None:
                 )
                 connection.execute(f"INSERT INTO {HANA_CONTROL_TABLE} VALUES (?, ?)", controls)
             connection.execute(SCHEMA)
+            _preserve_ipl_snapshots(connection, update_latest=sap_refresh)
             if sap_refresh:
                 record_next_load_actuals(connection)
             connection.commit()
@@ -168,6 +194,7 @@ def ensure_local_database() -> bool:
                 if new_columns.keys() - columns.keys():
                     connection.execute(f"DROP TABLE IF EXISTS {HANA_CONTROL_TABLE}")
                 connection.execute(SCHEMA)
+                _preserve_ipl_snapshots(connection)
                 connection.commit()
             except Exception:
                 connection.rollback()
@@ -181,6 +208,7 @@ def clear_local_database() -> None:
         connection.begin()
         try:
             connection.execute(f'DELETE FROM "{TABLE_RAW}"')
+            connection.execute(f'DELETE FROM "{TABLE_IPL_HISTORY}"')
             connection.execute(f"DROP TABLE IF EXISTS {HANA_CONTROL_TABLE}")
             clear_forecast_runs(connection)
             connection.commit()

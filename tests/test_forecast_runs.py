@@ -236,7 +236,7 @@ class ForecastRunsTests(unittest.TestCase):
         self.assertTrue(all(tuple(chart.data[1].y) == (None,) for chart in forecasts))
         self.assertTrue(load_forecast_checks("000").empty)
 
-    def test_forecast_tabs_require_the_same_applied_filters(self):
+    def test_values_archive_stays_visible_when_forecast_filters_change(self):
         app = Dash(__name__)
         register_callbacks(app)
         callback = next(entry["callback"].__wrapped__ for key, entry in app.callback_map.items()
@@ -256,7 +256,29 @@ class ForecastRunsTests(unittest.TestCase):
                     charts.assert_called_once_with(scope, "absolute")
                 for change in ({"year": 2026}, {"sv": "004"}, {"stichtag": "2025-11-02"}, {"interval": 80}):
                     styles = render(tab, {**scope, **change})[:3]
-                    self.assertTrue(all(style["display"] == "none" for style in styles))
+                    self.assertEqual([style["display"] == "block" for style in styles],
+                                     [False, tab == "values", False])
+
+    def test_preview_applies_shared_scope_without_saving_forecast(self):
+        app = Dash(__name__)
+        register_callbacks(app)
+        preview = next(entry["callback"].__wrapped__ for entry in app.callback_map.values()
+                       if any(item["id"] == "forecast-preview-btn" for item in entry["inputs"]))
+        with (
+            patch("pack.ui.callbacks.calculate_forecast_for_scope",
+                  return_value=(pd.DataFrame(), self.calculation)),
+            patch("pack.ui.callbacks.prepare_next_load_check",
+                  return_value=(date(2025, 10, 6), date(2025, 10, 13), 3, 20)),
+            patch("pack.ui.callbacks.anchor_graph_components", return_value=["two graphs"]),
+        ):
+            graphs, _title, message, scope, _note = preview(1, "000", 2025, self.target.isoformat(), 90)
+        self.assertEqual(graphs, ["two graphs"])
+        self.assertEqual(message, "")
+        self.assertEqual(scope["preview"], {"week": "2025-10-13", "cases": 3, "days": 20})
+        self.assertTrue(scope["show_preview"])
+        self.assertEqual(load_forecast_runs(), [])
+        self.assertEqual(load_forecast_value_history(), [])
+        self.assertTrue(load_forecast_checks("000").empty)
 
     def test_click_callback_saves_once_per_click(self):
         app = Dash(__name__)

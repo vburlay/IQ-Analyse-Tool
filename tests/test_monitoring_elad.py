@@ -13,10 +13,51 @@ from pack.services.monitoring_service import (
 from pack.config import RAW_BESTAND_COLUMNS
 from pack.data_access import database_connection, load_anchor_monitoring_cases
 from pack.ui.monitoring import build_monitoring_main_fig
+from pack.hana_import import clear_local_database, refresh_from_hana
 
 
 class MonitoringEladTests(unittest.TestCase):
-    def test_anchor_chart_and_grid_use_same_latest_cases_across_calendar_years(self):
+    def test_ipl_archive_keeps_prior_deliveries_and_refreshes_same_date(self):
+        record = {
+            **dict.fromkeys(RAW_BESTAND_COLUMNS),
+            "/BIC/YBWRIQIQ": "RSA", "/BIC/YBWRSEL": "4.15.1",
+            "/B99/S_BWPKKD": "case", "/BIC/YBWRSV": "01a", "/BIC/YBWRERGBN": "001",
+            "/BIC/YBWRAVON": "2026-01-01", "/BIC/YBWRABIS": "2026-12-31",
+            "/BIC/YBWRELAD": "2026-11-23",
+        }
+        with TemporaryDirectory() as directory:
+            db = str(Path(directory) / "test.duckdb")
+            with patch("pack.hana_import.DB_PATH", db), patch("pack.data_access.DB_PATH", db):
+                for ipl, days in (("20261123", 10), ("20261130", 12), ("20261130", 15)):
+                    source = pd.DataFrame([{**record, "/BIC/YBWRIPL": ipl, "/BIC/YBWRFTAGE": days}])
+                    with patch("pack.hana_import._load_hana_frame", return_value=source):
+                        refresh_from_hana("test", "test")
+
+                chart = get_monitoring_chart_data(2026, "ipl")
+                self.assertEqual(chart["x"].tolist(), [pd.Timestamp("2026-11-23"), pd.Timestamp("2026-11-30")])
+                self.assertEqual(chart["TAGEN"].tolist(), [10, 15])
+                rows, _ = get_monitoring_grid_data(2026, "ipl")
+                self.assertEqual(rows[-1]["Potential"], 25)
+                _, days, _, _, _, count = get_monitoring_dso_page(2026, "ipl", "01a", 0)
+                self.assertEqual((days, count), (25, 2))
+                elad_chart = get_monitoring_chart_data(2026, "elad")
+                self.assertEqual(elad_chart["x"].tolist(), [pd.Timestamp("2026-11-23")])
+                self.assertEqual(elad_chart["TAGEN"].tolist(), [25])
+                rows, _ = get_monitoring_grid_data(2026, "elad")
+                self.assertEqual(rows[-1]["Potential"], 25)
+                _, days, _, _, _, count = get_monitoring_dso_page(2026, "elad", "01a", 0)
+                self.assertEqual((days, count), (25, 2))
+                self.assertTrue(get_monitoring_chart_data(2025, "elad").empty)
+                self.assertEqual(get_monitoring_chart_data(2026, "anchor")["TAGEN"].sum(), 25)
+                rows, _ = get_monitoring_grid_data(2026, "anchor")
+                self.assertEqual(rows[-1]["Potential"], 25)
+                _, days, _, _, _, count = get_monitoring_dso_page(2026, "anchor", "01a", 0, field="offen")
+                self.assertEqual((days, count), (25, 2))
+                self.assertTrue(get_monitoring_chart_data(2025, "anchor").empty)
+                clear_local_database()
+                self.assertTrue(get_monitoring_chart_data(2026, "ipl").empty)
+
+    def test_anchor_chart_and_grid_use_all_overlapping_rows_across_calendar_years(self):
         case = {
             **dict.fromkeys(RAW_BESTAND_COLUMNS),
             "/B99/S_BWPKKD": "case", "/BIC/YBWRIQBPS": "01", "/BIC/YBWRBPF": None,
@@ -49,7 +90,7 @@ class MonitoringEladTests(unittest.TestCase):
                     self.assertIn("999", {row["/BIC/YBWRERGBN"] for row in records})
             for sv, field, expected in (
                 ("01a", "Fami erfasst", 15),
-                ("Gesamtergebnis", "offen", 0),
+                ("Gesamtergebnis", "offen", 10),
                 ("01a", "Sonstige Ergebnisschlüssel", 5),
                 ("01a", "Ertrag", 15),
                 ("01a", "storno", 0),
@@ -61,10 +102,10 @@ class MonitoringEladTests(unittest.TestCase):
                 _, days, _, _, _, count = get_monitoring_dso_page(year, mode, "01a", 0, field="offen")
                 self.assertEqual((days, count), (20, 2))
 
-        self.assertEqual(len(cases), 2)
+        self.assertEqual(len(cases), 3)
         self.assertEqual(chart["x"].tolist(), [pd.Timestamp("2024-12-16")])
-        self.assertEqual(chart["TAGEN"].sum(), 20)
-        self.assertEqual(rows[-1]["Potential"], 20)
+        self.assertEqual(chart["TAGEN"].sum(), 30)
+        self.assertEqual(rows[-1]["Potential"], 30)
         self.assertEqual(rows[-1]["Fami erfasst"], 15)
         self.assertEqual(graph.data[0].customdata[0][0], "16.12.2024")
 

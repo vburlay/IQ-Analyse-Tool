@@ -489,7 +489,7 @@ def render_forecast_tab():
         scope["preview"] = {"week": week.isoformat(), "cases": cases, "days": days}
     runs = matching_forecast_runs(load_forecast_runs(), scope)
     detail_rows, detail_cols = forecast_detail_grid_data(runs)
-    saved_values = load_forecast_value_history([run.run_id for run in runs])
+    saved_values = load_forecast_value_history()
 
     page = html.Div(
         [
@@ -669,6 +669,13 @@ def render_forecast_tab():
             dcc.Tab(label="Werte & Nachweis", value="values", style=tab_style, selected_style=tab_style),
             dcc.Tab(label="Prognoseabgleich", value="checks", style=tab_style, selected_style=tab_style),
         ], style=SECTION_STYLE),
+        html.Div([
+            html.Button(
+                "Vorschau", id="forecast-preview-btn", n_clicks=0, style=REFRESH_BUTTON_STYLE,
+            ),
+        ], id="forecast-preview-toolbar", style={
+            **SECTION_STYLE, "display": "flex", "justifyContent": "flex-end",
+        }),
         html.Div(page.children[-3:], id="forecast-graphs-panel"),
         forecast_values_panel(values, saved_values),
         html.Div(
