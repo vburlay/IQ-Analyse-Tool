@@ -196,15 +196,6 @@ def load_latest_forecast_run():
         return next(iter(_read_runs(connection, "LIMIT 1")), None)
 
 
-def matching_forecast_runs(runs, scope):
-    year = ALL_ANCHOR_YEARS if scope["year"] == "all" else int(scope["year"])
-    return [
-        run for run in runs
-        if (run.ankerjahr, run.sachverhalt, run.stichtag.isoformat(), round(run.interval_level * 100))
-        == (year, scope["sv"], scope["stichtag"], scope["interval"])
-    ]
-
-
 def load_forecast_value_history(run_ids=None):
     if run_ids is not None and not run_ids:
         return []

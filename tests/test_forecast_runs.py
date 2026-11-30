@@ -103,6 +103,19 @@ class ForecastRunsTests(unittest.TestCase):
         self.assertNotIn("run_id", [column.get("field") for column in columns])
         self.assertFalse(any(row["is_current"] for row in forecast_detail_grid_data(runs)[0]))
 
+        def find_grid(component):
+            if getattr(component, "id", None) == "forecast-detail-grid":
+                return component
+            children = getattr(component, "children", [])
+            for child in children if isinstance(children, list) else [children]:
+                grid = find_grid(child)
+                if grid is not None:
+                    return grid
+            return None
+
+        grid = find_grid(render_forecast_tab())
+        self.assertEqual([row["run_id"] for row in grid.rowData], [newer.run_id, older.run_id])
+
     def test_persistence_failure_rolls_back_insert(self):
         run = self.make_run()
         with patch("pack.forecast_runs._read_runs", side_effect=RuntimeError("read failed")):
@@ -229,53 +242,46 @@ class ForecastRunsTests(unittest.TestCase):
             "year": 2025, "sv": "000", "stichtag": self.target.isoformat(), "interval": 90,
             "preview": {"week": "2025-10-13", "cases": 3, "days": 20},
         }
-        charts = forecast_check_charts(scope, "relative")
+        charts = forecast_check_charts(scope)
         self.assertIn("Vorschau", charts[0].children)
         forecasts = [panel.children[0].figure for panel in charts[2].children]
         self.assertEqual([tuple(chart.data[0].y) for chart in forecasts], [(3,), (20,)])
         self.assertTrue(all(tuple(chart.data[1].y) == (None,) for chart in forecasts))
         self.assertTrue(load_forecast_checks("000").empty)
 
-    def test_values_archive_stays_visible_when_forecast_filters_change(self):
+    def test_forecast_views_keep_applied_results_when_filters_change(self):
         app = Dash(__name__)
         register_callbacks(app)
         callback = next(entry["callback"].__wrapped__ for key, entry in app.callback_map.items()
                         if "forecast-check-panel.style" in key)
         scope = {"year": 2025, "sv": "000", "stichtag": self.target.isoformat(), "interval": 90}
 
-        def render(tab, selection):
-            return callback(tab, "absolute", scope, selection["sv"], selection["year"],
-                            selection["stichtag"], selection["interval"], [])
-
-        for index, tab in enumerate(("graphs", "values", "checks")):
-            with patch("pack.ui.callbacks.forecast_check_charts") as charts:
-                styles = render(tab, scope)[:3]
-                self.assertEqual([style["display"] == "block" for style in styles],
+        with patch("pack.ui.callbacks.forecast_check_charts") as charts:
+            for index, tab in enumerate(("graphs", "values", "checks")):
+                result = callback(tab, scope, [])
+                self.assertEqual([style["display"] == "block" for style in result[:3]],
                                  [other == index for other in range(3)])
-                if tab == "checks":
-                    charts.assert_called_once_with(scope, "absolute")
-                for change in ({"year": 2026}, {"sv": "004"}, {"stichtag": "2025-11-02"}, {"interval": 80}):
-                    view_result = render(tab, {**scope, **change})
-                    self.assertEqual([style["display"] == "block" for style in view_result[:3]],
-                                     [False, tab == "values", tab == "checks"])
-                    self.assertIs(view_result[5], tab != "graphs")
-                    self.assertIsNone(view_result[4])
+                self.assertIs(result[4], tab != "graphs")
+            charts.assert_called_once_with(scope)
 
-    def test_preview_applies_shared_scope_without_saving_forecast(self):
+    def test_filter_change_previews_shared_scope_without_saving_forecast(self):
         app = Dash(__name__)
         register_callbacks(app)
-        preview = next(entry["callback"].__wrapped__ for entry in app.callback_map.values()
-                       if any(item["id"] == "forecast-preview-btn" for item in entry["inputs"]))
+        callback = next(entry for key, entry in app.callback_map.items()
+                        if "forecast-cases-graph.figure@" in key)
+        self.assertEqual([item["id"] for item in callback["inputs"]], [
+            "forecast-sachverhalt", "forecast-year-filter", "forecast-stichtag", "forecast-intervallniveau",
+        ])
+        preview = callback["callback"].__wrapped__
         with (
             patch("pack.ui.callbacks.calculate_forecast_for_scope",
                   return_value=(pd.DataFrame(), self.calculation)),
             patch("pack.ui.callbacks.prepare_next_load_check",
                   return_value=(date(2025, 10, 6), date(2025, 10, 13), 3, 20)),
-            patch("pack.ui.callbacks.anchor_graph_components", return_value=["two graphs"]),
+            patch("pack.ui.callbacks.build_anchor_forecast_figures", return_value=("cases", "days")),
         ):
-            graphs, _title, message, scope, _note = preview(1, 0, "000", 2025, self.target.isoformat(), 90)
-            self.assertEqual(preview(0, 1, "000", 2025, self.target.isoformat(), 90)[3], scope)
-        self.assertEqual(graphs, ["two graphs"])
+            cases, _title, message, scope, _note, days = preview("000", 2025, self.target.isoformat(), 90)
+        self.assertEqual((cases, days), ("cases", "days"))
         self.assertEqual(message, "")
         self.assertEqual(scope["preview"], {"week": "2025-10-13", "cases": 3, "days": 20})
         self.assertTrue(scope["show_preview"])
@@ -295,7 +301,7 @@ class ForecastRunsTests(unittest.TestCase):
         with (
             patch("pack.ui.callbacks.prepare_anchor_forecast_plot_dataset"),
             patch("pack.ui.callbacks.calculate_stichtag_forecast", return_value=self.calculation),
-            patch("pack.ui.callbacks.anchor_graph_components", return_value=["two graphs"]),
+            patch("pack.ui.callbacks.build_anchor_forecast_figures", return_value=("cases", "days")),
         ):
             calculate(0, *args)
             self.assertEqual(load_forecast_runs(), [])

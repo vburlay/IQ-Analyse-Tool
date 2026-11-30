@@ -6,7 +6,7 @@ import pandas as pd
 import plotly.graph_objects as go
 from dash import html, dcc
 
-from pack.forecast_runs import ALL_ANCHOR_YEARS, ForecastRun, load_forecast_runs, load_forecast_value_history, matching_forecast_runs
+from pack.forecast_runs import ALL_ANCHOR_YEARS, ForecastRun, load_forecast_runs, load_forecast_value_history
 from pack.config import ANALYSIS_START_YEAR, RAW_BESTAND_DISPLAY_COLUMNS
 from pack.ui.styles import *
 from pack.ui.forecast_checks import forecast_check_panel
@@ -300,14 +300,14 @@ def anchor_graph_components(df_filtered, forecast_result, stichtag, selected_yea
     return [
         html.Div(
             dcc.Graph(
-                figure=cases_fig,
+                id="forecast-cases-graph", figure=cases_fig,
                 config={"displayModeBar": "hover", "displaylogo": False},
             ),
             style={"flex": "1 1 520px", "minWidth": "0"},
         ),
         html.Div(
             dcc.Graph(
-                figure=days_fig,
+                id="forecast-days-graph", figure=days_fig,
                 config={"displayModeBar": "hover", "displaylogo": False},
             ),
             style={"flex": "1 1 520px", "minWidth": "0"},
@@ -371,10 +371,7 @@ def forecast_value_history_rows(history, current, current_run_id=None):
             "sv": snapshot["sv"],
             "calculated": created_at.strftime("%d.%m.%Y %H:%M:%S"),
             "archived": run_id != current_run_id,
-            "origin": (
-                "Aktuelle Grafik" if run_id == current_run_id
-                else "Historie" if snapshot.get("exclude_followup_reasons") else "Historie (ohne Grundfilter)"
-            ),
+            "origin": "Aktuell" if run_id == current_run_id else "Historie",
             "exclude_followup_reasons": snapshot.get("exclude_followup_reasons", False),
         }
         for run_id, created_at, snapshot in history
@@ -383,7 +380,7 @@ def forecast_value_history_rows(history, current, current_run_id=None):
     if current_run_id is not None:
         return saved
     return [
-        {**row, "year": str(current["year"]), "sv": current["sv"], "origin": "Aktuelle Grafik",
+        {**row, "year": str(current["year"]), "sv": current["sv"], "origin": "Aktuell",
          "exclude_followup_reasons": current.get("exclude_followup_reasons", False)}
         for row in current["rows"]
     ] + saved
@@ -487,8 +484,7 @@ def render_forecast_tab():
     if preview is not None:
         _, week, cases, days = preview
         scope["preview"] = {"week": week.isoformat(), "cases": cases, "days": days}
-    runs = matching_forecast_runs(load_forecast_runs(), scope)
-    detail_rows, detail_cols = forecast_detail_grid_data(runs)
+    detail_rows, detail_cols = forecast_detail_grid_data(load_forecast_runs())
     saved_values = load_forecast_value_history()
 
     page = html.Div(
@@ -581,7 +577,6 @@ def render_forecast_tab():
                 style=CONTROL_ROW_STYLE,
             ),
             html.Div(id="forecast-calculation-message", role="alert"),
-            html.Div(id="forecast-scope-message", role="status", style=SECTION_STYLE),
 
             html.Div(
                 [
@@ -664,18 +659,10 @@ def render_forecast_tab():
             dcc.Tab(label="Werte & Nachweis", value="values", style=tab_style, selected_style=tab_style),
             dcc.Tab(label="Prognoseabgleich", value="checks", style=tab_style, selected_style=tab_style),
         ], style=SECTION_STYLE),
-        html.Div([
-            html.Div([
-                html.H3(
-                    f"Prognose für Fälle mit Bezug zum Ankerjahr {default_year}",
-                    id="forecast-section-title", style={**SUBTITLE_STYLE, "margin": 0},
-                ),
-                html.Button(
-                    "Vorschau", id="forecast-preview-btn", n_clicks=0,
-                    style={**REFRESH_BUTTON_STYLE, "flexShrink": 0, "marginLeft": "auto"},
-                ),
-            ], style={"display": "flex", "alignItems": "center", "gap": "12px"}),
-        ], id="forecast-preview-toolbar", style=SECTION_STYLE),
+        html.H3(
+            f"Prognose für Fälle mit Bezug zum Ankerjahr {default_year}",
+            id="forecast-section-title", style={**SUBTITLE_STYLE, **SECTION_STYLE},
+        ),
         html.Div(page.children[-3:], id="forecast-graphs-panel"),
         forecast_values_panel(values, saved_values),
         html.Div(
