@@ -23,7 +23,7 @@ from pack.config import (
 )
 
 from pack.data_access import database_connection
-from pack.forecast_runs import SCHEMA, clear_forecast_runs
+from pack.forecast_runs import SCHEMA
 from pack.services.forecast_check_service import record_next_load_actuals
 from pack.services.quality_service import HANA_CONTROL_TABLE
 
@@ -207,10 +207,16 @@ def clear_local_database() -> None:
     with database_connection(path=DB_PATH) as connection:
         connection.begin()
         try:
-            connection.execute(f'DELETE FROM "{TABLE_RAW}"')
-            connection.execute(f'DELETE FROM "{TABLE_IPL_HISTORY}"')
-            connection.execute(f"DROP TABLE IF EXISTS {HANA_CONTROL_TABLE}")
-            clear_forecast_runs(connection)
+            tables = connection.execute("""
+                SELECT table_schema, table_name
+                FROM information_schema.tables
+                WHERE table_catalog = current_database() AND table_type = 'BASE TABLE'
+                ORDER BY table_schema, table_name
+            """).fetchall()
+            for schema, table in tables:
+                quoted_schema = schema.replace('"', '""')
+                quoted_table = table.replace('"', '""')
+                connection.execute(f'DELETE FROM "{quoted_schema}"."{quoted_table}"')
             connection.commit()
         except Exception:
             connection.rollback()

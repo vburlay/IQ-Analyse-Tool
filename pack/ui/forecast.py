@@ -317,7 +317,7 @@ def anchor_graph_components(df_filtered, forecast_result, stichtag, selected_yea
 
 def forecast_values_data(dataset, result, target, year, sachverhalt, calculated_at):
     rows = []
-    context = {"year": year, "sv": sachverhalt, "rows": rows, "exclude_followup_reasons": True}
+    context = {"year": year, "sv": sachverhalt, "rows": rows}
     if dataset.empty:
         return context
     visible, start, end = prepare_anchor_forecast_display_data(dataset, year, target)
@@ -461,7 +461,7 @@ def render_forecast_tab():
     default_sachverhalt = "000"
     default_year = pd.Timestamp.today().year
     df_init = prepare_anchor_forecast_plot_dataset(
-        default_sachverhalt, default_year, exclude_followup_reasons=True,
+        default_sachverhalt, default_year,
     )
     last_date = pd.to_datetime(df_init.get("IPL"), errors="coerce").max() if not df_init.empty else pd.Timestamp.today()
     stichtag_default = (
@@ -583,7 +583,7 @@ def render_forecast_tab():
                     html.Div(
                         "Eindeutige Fälle, deren Ankerzeitraum das ausgewählte Jahr überschneidet. "
                         "Die Zeitachse zeigt das erste Ladedatum. Illustrative Prognose auf Basis "
-                        "der lokal gespeicherten Daten, ohne Folgegründe 101, 106 und 107.",
+                        "der lokal gespeicherten Daten.",
                         id="forecast-section-description",
                         style={
                             "fontSize": "15px",

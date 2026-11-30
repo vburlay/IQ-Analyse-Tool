@@ -73,7 +73,7 @@ def forecast_parameters(sachverhalt, year, stichtag, interval):
 
 
 def calculate_forecast_for_scope(sachverhalt, year, target, interval):
-    dataset = prepare_anchor_forecast_plot_dataset(sachverhalt, year, exclude_followup_reasons=True)
+    dataset = prepare_anchor_forecast_plot_dataset(sachverhalt, year)
     return dataset, calculate_stichtag_forecast(sachverhalt, target.isoformat(), interval, year, dataset=dataset)
 
 
@@ -630,7 +630,7 @@ def register_callbacks(app):
         try:
             start, end = figure["layout"]["xaxis"]["range"]
             return build_severity_section(
-                scope["sv"], scope["year"], start=start, end=end, exclude_followup_reasons=True,
+                scope["sv"], scope["year"], start=start, end=end,
             )
         except Exception:
             logging.exception("Weekly case severity diagnostics failed")

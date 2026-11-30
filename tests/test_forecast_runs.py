@@ -143,7 +143,7 @@ class ForecastRunsTests(unittest.TestCase):
         import_sap("20251006", [("1", "2025-10-06", 10, None), ("2", "2025-10-06", 800, "107")])
         run = replace(self.make_run(), created_at=datetime(2025, 10, 8))
         check = prepare_next_load_check(run)
-        self.assertEqual(check, (date(2025, 10, 6), date(2025, 10, 13), 1, 10))
+        self.assertEqual(check, (date(2025, 10, 6), date(2025, 10, 13), 2, 810))
         save_forecast_run(run, load_check=check)
         self.assertTrue(load_forecast_checks("000")["actual_ipl"].isna().all())
 
@@ -160,11 +160,11 @@ class ForecastRunsTests(unittest.TestCase):
         for override in ({"year": 2026}, {"year": "all"}, {"stichtag": "2025-11-02"}, {"interval": .80}):
             self.assertTrue(load_forecast_checks("000", **{**scope, **override}).empty)
         self.assertTrue(load_forecast_checks("004", **scope).empty)
-        self.assertEqual((row["actual_cases"], row["actual_days"]), (1, 25))
+        self.assertEqual((row["actual_cases"], row["actual_days"]), (3, 325))
         self.assertEqual(_difference(10, 25, "Tage"), "Δ +15 Tage (+150,0 %)")
         self.assertEqual(_difference(0, 25, "Tage"), "Δ +25 Tage (Prognose = 0)")
         self.assertEqual(list(_history_chart(result, "days", "Lückentage", "Tage", True).figure.data[0].y),
-                         [150.0])
+                         [(325 - 810) / 810 * 100])
         clear_local_database()
         self.assertTrue(load_forecast_checks("000").empty)
 

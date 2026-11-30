@@ -103,6 +103,7 @@ def _history_chart(data, key, title, unit, relative):
 def _scoped_checks(scope):
     return load_forecast_checks(
         scope["sv"], year=scope["year"], stichtag=scope["stichtag"], interval=scope["interval"] / 100,
+        unfiltered_only=True,
     )
 
 
@@ -179,7 +180,6 @@ def forecast_check_panel():
         ),
         html.P(
             "Neue Fälle und Lückentage nach erstem Ladedatum. "
-            "Folgegründe 101, 106 und 107 sind ausgeschlossen. "
             "Je Ankerjahr und Woche wird der letzte verfügbare Prognoselauf vor dem Abgleich "
             "mit dem ersten SAP-Stand der Zielwoche verglichen. "
             "Die Abweichung in Prozent bezieht sich auf die Wochenprognose.",

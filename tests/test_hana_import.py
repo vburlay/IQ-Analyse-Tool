@@ -84,6 +84,7 @@ class HanaImportTests(unittest.TestCase):
             columns_sql = ", ".join(f'"{column}" VARCHAR' for column in RAW_BESTAND_COLUMNS)
             connection.execute(f"CREATE TABLE raw_bestand({columns_sql})")
             connection.execute("INSERT INTO raw_bestand DEFAULT VALUES")
+            connection.execute("CREATE TABLE extra_table AS SELECT 1 AS value")
             connection.close()
 
             with patch("pack.hana_import.DB_PATH", str(database)):
@@ -95,6 +96,7 @@ class HanaImportTests(unittest.TestCase):
                     connection.execute("SELECT COUNT(*) FROM raw_bestand").fetchone()[0],
                     0,
                 )
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM extra_table").fetchone()[0], 0)
                 columns = connection.execute("DESCRIBE raw_bestand").fetchdf()["column_name"]
                 self.assertEqual(list(columns), list(RAW_BESTAND_COLUMNS))
             finally:
