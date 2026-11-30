@@ -141,6 +141,12 @@ class ForecastRunsTests(unittest.TestCase):
                 refresh_from_hana("test", "test")
 
         import_sap("20251006", [("1", "2025-10-06", 10, None), ("2", "2025-10-06", 800, "107")])
+        with patch("pack.ui.forecast.pd.Timestamp.today", return_value=pd.Timestamp("2025-10-08")):
+            page = render_forecast_tab()
+        values_grid = next(component for component in page._traverse()
+                           if getattr(component, "id", None) == "forecast-values-grid")
+        self.assertEqual(values_grid.rowData, [])
+
         run = replace(self.make_run(), created_at=datetime(2025, 10, 8))
         check = prepare_next_load_check(run)
         self.assertEqual(check, (date(2025, 10, 6), date(2025, 10, 13), 2, 810))
@@ -163,8 +169,8 @@ class ForecastRunsTests(unittest.TestCase):
         self.assertEqual((row["actual_cases"], row["actual_days"]), (3, 325))
         self.assertEqual(_difference(10, 25, "Tage"), "Δ +15 Tage (+150,0 %)")
         self.assertEqual(_difference(0, 25, "Tage"), "Δ +25 Tage (Prognose = 0)")
-        self.assertEqual(list(_history_chart(result, "days", "Lückentage", "Tage", True).figure.data[0].y),
-                         [(325 - 810) / 810 * 100])
+        chart = _history_chart(result, "days", "Lückentage", "Tage", True)
+        self.assertEqual(chart.children[2].children[2].children, "-59,9 %")
         clear_local_database()
         self.assertTrue(load_forecast_checks("000").empty)
 
@@ -182,7 +188,7 @@ class ForecastRunsTests(unittest.TestCase):
 
         later = replace(self.make_run(), created_at=run.created_at.replace(year=run.created_at.year + 1))
         save_forecast_run(later, snapshot)
-        panel = forecast_values_panel({"year": 2026, "sv": "004", "rows": []}, load_forecast_value_history())
+        panel = forecast_values_panel(load_forecast_value_history())
         grid = next(child.children for child in panel.children
                     if getattr(getattr(child, "children", None), "id", None) == "forecast-values-grid")
         self.assertEqual([row["status"] for row in grid.rowData], ["Ist", "Prognose", "Ist", "Prognose"])
@@ -237,17 +243,21 @@ class ForecastRunsTests(unittest.TestCase):
         clear_forecast_runs()
         self.assertEqual(load_forecast_runs(), [])
 
-    def test_unsaved_weekly_preview_displays_forecast_without_fabricating_actuals(self):
-        scope = {
-            "year": 2025, "sv": "000", "stichtag": self.target.isoformat(), "interval": 90,
-            "preview": {"week": "2025-10-13", "cases": 3, "days": 20},
-        }
-        charts = forecast_check_charts(scope)
-        self.assertIn("Vorschau", charts[0].children)
-        forecasts = [panel.children[0].figure for panel in charts[2].children]
-        self.assertEqual([tuple(chart.data[0].y) for chart in forecasts], [(3,), (20,)])
-        self.assertTrue(all(tuple(chart.data[1].y) == (None,) for chart in forecasts))
-        self.assertTrue(load_forecast_checks("000").empty)
+    def test_check_tab_shows_only_saved_forecasts_and_marks_missed_week(self):
+        scope = {"year": 2025, "sv": "000", "stichtag": self.target.isoformat(), "interval": 90}
+        self.assertIn("keine Wochenprognose", forecast_check_charts(scope).children)
+
+        run = self.make_run()
+        save_forecast_run(run, load_check=(date(2025, 10, 6), date(2025, 10, 13), 3, 20))
+        with patch("pack.ui.forecast_checks.get_latest_ipl_value", return_value="2025-10-06"):
+            charts = forecast_check_charts(scope)
+        panels = charts[1].children
+        self.assertEqual([panel.children[1].children[2].children for panel in panels], ["3", "20"])
+        self.assertTrue(all(len(panel.children) == 2 for panel in panels))
+        self.assertIn("SAP-Ist ausstehend", charts[0].children)
+
+        with patch("pack.ui.forecast_checks.get_latest_ipl_value", return_value="2025-10-20"):
+            self.assertIn("Zielwoche ohne Abgleich", forecast_check_charts(scope)[0].children)
 
     def test_forecast_views_keep_applied_results_when_filters_change(self):
         app = Dash(__name__)
@@ -276,15 +286,12 @@ class ForecastRunsTests(unittest.TestCase):
         with (
             patch("pack.ui.callbacks.calculate_forecast_for_scope",
                   return_value=(pd.DataFrame(), self.calculation)),
-            patch("pack.ui.callbacks.prepare_next_load_check",
-                  return_value=(date(2025, 10, 6), date(2025, 10, 13), 3, 20)),
             patch("pack.ui.callbacks.build_anchor_forecast_figures", return_value=("cases", "days")),
         ):
             cases, _title, message, scope, _note, days = preview("000", 2025, self.target.isoformat(), 90)
         self.assertEqual((cases, days), ("cases", "days"))
         self.assertEqual(message, "")
-        self.assertEqual(scope["preview"], {"week": "2025-10-13", "cases": 3, "days": 20})
-        self.assertTrue(scope["show_preview"])
+        self.assertEqual(scope, {"year": 2025, "sv": "000", "stichtag": self.target.isoformat(), "interval": 90})
         self.assertEqual(load_forecast_runs(), [])
         self.assertEqual(load_forecast_value_history(), [])
         self.assertTrue(load_forecast_checks("000").empty)

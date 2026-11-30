@@ -1,4 +1,3 @@
-from datetime import datetime
 from typing import Optional
 from uuid import uuid4
 
@@ -6,11 +5,10 @@ import pandas as pd
 import plotly.graph_objects as go
 from dash import html, dcc
 
-from pack.forecast_runs import ALL_ANCHOR_YEARS, ForecastRun, load_forecast_runs, load_forecast_value_history
+from pack.forecast_runs import ALL_ANCHOR_YEARS, load_forecast_runs, load_forecast_value_history
 from pack.config import ANALYSIS_START_YEAR, RAW_BESTAND_DISPLAY_COLUMNS
 from pack.ui.styles import *
 from pack.ui.forecast_checks import forecast_check_panel
-from pack.services.forecast_check_service import prepare_next_load_check
 from pack.ui.components import (
     section_title,
     make_grid,
@@ -362,8 +360,8 @@ def forecast_values_data(dataset, result, target, year, sachverhalt, calculated_
     return context
 
 
-def forecast_value_history_rows(history, current, current_run_id=None):
-    saved = [
+def forecast_value_history_rows(history, current_run_id=None):
+    return [
         {
             **row,
             "id": row["id"] if run_id == current_run_id else f"{run_id}:{row['id']}",
@@ -377,13 +375,6 @@ def forecast_value_history_rows(history, current, current_run_id=None):
         for run_id, created_at, snapshot in history
         for row in snapshot["rows"]
     ]
-    if current_run_id is not None:
-        return saved
-    return [
-        {**row, "year": str(current["year"]), "sv": current["sv"], "origin": "Aktuell",
-         "exclude_followup_reasons": current.get("exclude_followup_reasons", False)}
-        for row in current["rows"]
-    ] + saved
 
 
 def forecast_evidence_grid():
@@ -403,7 +394,7 @@ def forecast_evidence_grid():
     return raw_grid
 
 
-def forecast_values_panel(data, saved_history):
+def forecast_values_panel(saved_history):
     identity_columns = [
         {"headerName": label, "field": field, "minWidth": width, "headerClass": "header-datenstand",
          **({"comparator": {"function": "compareForecastDates"}} if field in ("week", "calculated") else {}),
@@ -435,7 +426,7 @@ def forecast_values_panel(data, saved_history):
         ],
     ]
     values_grid = make_grid(
-        "forecast-values-grid", forecast_value_history_rows(saved_history, data), column_defs,
+        "forecast-values-grid", forecast_value_history_rows(saved_history), column_defs,
         get_row_id="params.data.id",
         row_class_rules={"forecast-current-run": "params.data && params.data.archived === false && params.data.status === 'Prognose'"},
     )
@@ -477,13 +468,6 @@ def render_forecast_tab():
         dataset=df_init,
     )
     scope = {"year": default_year, "sv": default_sachverhalt, "stichtag": str(stichtag_default), "interval": 80}
-    preview = None
-    if initial_result["forecast"] is not None and stichtag_default > initial_result["data_cutoff"]:
-        initial_run = ForecastRun.from_result(initial_result, stichtag_default, default_year, default_sachverhalt)
-        preview = prepare_next_load_check(initial_run, df_init, initial_result)
-    if preview is not None:
-        _, week, cases, days = preview
-        scope["preview"] = {"week": week.isoformat(), "cases": cases, "days": days}
     detail_rows, detail_cols = forecast_detail_grid_data(load_forecast_runs())
     saved_values = load_forecast_value_history()
 
@@ -649,9 +633,6 @@ def render_forecast_tab():
         ],
         style=PAGE_STYLE,
     )
-    values = forecast_values_data(
-        df_init, initial_result, str(stichtag_default), default_year, default_sachverhalt, datetime.now(),
-    )
     tab_style = {"borderRadius": "10px 10px 0 0"}
     page.children[-3:] = [
         dcc.Tabs(id="forecast-view", value="graphs", children=[
@@ -664,7 +645,7 @@ def render_forecast_tab():
             id="forecast-section-title", style={**SUBTITLE_STYLE, **SECTION_STYLE},
         ),
         html.Div(page.children[-3:], id="forecast-graphs-panel"),
-        forecast_values_panel(values, saved_values),
+        forecast_values_panel(saved_values),
         html.Div(
             forecast_check_panel(), id="forecast-check-panel",
             style={**SECTION_STYLE, "display": "none"},

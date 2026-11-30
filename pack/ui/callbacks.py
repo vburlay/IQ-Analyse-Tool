@@ -519,13 +519,14 @@ def register_callbacks(app):
 
     @app.callback(
         Output("forecast-check-history", "children"),
+        Output("forecast-check-units", "hidden"),
         Input("forecast-view", "value"),
         Input("forecast-applied-scope", "data"),
         Input("forecast-values-grid", "rowData"),
         Input("forecast-check-unit", "value"),
     )
     def update_forecast_check_history(view, applied, _rows, unit):
-        return forecast_check_history(applied, unit) if applied and view == "checks" else no_update
+        return forecast_check_history(applied, unit) if applied and view == "checks" else (no_update, no_update)
 
     @app.callback(
         Output("forecast-values-grid", "paginationGoTo"),
@@ -711,18 +712,12 @@ def register_callbacks(app):
                     return no_update, no_update, result["message"], no_update, no_update, no_update
                 if target <= result["data_cutoff"]:
                     return no_update, no_update, invalid_forecast_deadline(result), no_update, no_update, no_update
-                run = ForecastRun.from_result(result, target, year, sachverhalt)
-                check = prepare_next_load_check(run, dataset, result)
             cases_figure, days_figure = build_anchor_forecast_figures(dataset, result, target.isoformat(), year)
         except Exception:
             logging.exception("Forecast preview failed")
             return no_update, no_update, "Die Vorschau konnte nicht berechnet werden.", no_update, no_update, no_update
 
         scope = {"year": year, "sv": sachverhalt, "stichtag": target.isoformat(), "interval": interval}
-        if check is not None:
-            _, week, cases, days = check
-            scope["preview"] = {"week": week.isoformat(), "cases": cases, "days": days}
-            scope["show_preview"] = True
         return (
             cases_figure, f"Prognose für Fälle mit Bezug zum Ankerjahr {year} · Vorschau",
             "", scope, " (Die Vorschau wird nicht gespeichert.)", days_figure,
@@ -797,7 +792,7 @@ def register_callbacks(app):
                 run.run_id,
                 CURRENT_RUN_MESSAGE,
                 "",
-                forecast_value_history_rows(saved_history, values, run.run_id),
+                forecast_value_history_rows(saved_history, run.run_id),
                 scope,
                 days_figure,
             )
