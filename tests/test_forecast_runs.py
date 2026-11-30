@@ -255,9 +255,11 @@ class ForecastRunsTests(unittest.TestCase):
                 if tab == "checks":
                     charts.assert_called_once_with(scope, "absolute")
                 for change in ({"year": 2026}, {"sv": "004"}, {"stichtag": "2025-11-02"}, {"interval": 80}):
-                    styles = render(tab, {**scope, **change})[:3]
-                    self.assertEqual([style["display"] == "block" for style in styles],
-                                     [False, tab == "values", False])
+                    view_result = render(tab, {**scope, **change})
+                    self.assertEqual([style["display"] == "block" for style in view_result[:3]],
+                                     [False, tab == "values", tab == "checks"])
+                    self.assertIs(view_result[5], tab != "graphs")
+                    self.assertIsNone(view_result[4])
 
     def test_preview_applies_shared_scope_without_saving_forecast(self):
         app = Dash(__name__)
@@ -271,7 +273,8 @@ class ForecastRunsTests(unittest.TestCase):
                   return_value=(date(2025, 10, 6), date(2025, 10, 13), 3, 20)),
             patch("pack.ui.callbacks.anchor_graph_components", return_value=["two graphs"]),
         ):
-            graphs, _title, message, scope, _note = preview(1, "000", 2025, self.target.isoformat(), 90)
+            graphs, _title, message, scope, _note = preview(1, 0, "000", 2025, self.target.isoformat(), 90)
+            self.assertEqual(preview(0, 1, "000", 2025, self.target.isoformat(), 90)[3], scope)
         self.assertEqual(graphs, ["two graphs"])
         self.assertEqual(message, "")
         self.assertEqual(scope["preview"], {"week": "2025-10-13", "cases": 3, "days": 20})

@@ -503,7 +503,7 @@ def register_callbacks(app):
         Output("forecast-check-panel", "style"),
         Output("forecast-scope-message", "children"),
         Output("forecast-check-charts", "children"),
-        Output("forecast-preview-toolbar", "style"),
+        Output("forecast-preview-toolbar", "hidden"),
         Input("forecast-view", "value"),
         Input("forecast-check-unit", "value"),
         Input("forecast-applied-scope", "data"),
@@ -521,10 +521,10 @@ def register_callbacks(app):
         return (
             {"display": "block" if ready and view == "graphs" else "none"},
             {**SECTION_STYLE, "display": "block" if view == "values" else "none"},
-            {**SECTION_STYLE, "display": "block" if ready and view == "checks" else "none"},
+            {**SECTION_STYLE, "display": "block" if view == "checks" else "none"},
             message,
             charts,
-            {**SECTION_STYLE, "display": "none" if view == "values" else "flex", "justifyContent": "flex-end"},
+            view != "graphs",
         )
 
     @app.callback(
@@ -693,15 +693,19 @@ def register_callbacks(app):
         Output("forecast-applied-scope", "data", allow_duplicate=True),
         Output("current-forecast-note", "children", allow_duplicate=True),
         Input("forecast-preview-btn", "n_clicks"),
+        Input("forecast-check-preview-btn", "n_clicks"),
         State("forecast-sachverhalt", "value"),
         State("forecast-year-filter", "value"),
         State("forecast-stichtag", "date"),
         State("forecast-intervallniveau", "value"),
         prevent_initial_call=True,
-        running=[(Output("forecast-preview-btn", "disabled"), True, False)],
+        running=[
+            (Output("forecast-preview-btn", "disabled"), True, False),
+            (Output("forecast-check-preview-btn", "disabled"), True, False),
+        ],
     )
-    def preview_forecast(n_clicks, sachverhalt, year, stichtag, interval):
-        if not n_clicks:
+    def preview_forecast(n_clicks, check_clicks, sachverhalt, year, stichtag, interval):
+        if not (n_clicks or check_clicks):
             return (no_update,) * 5
         try:
             target, year = forecast_parameters(sachverhalt, year, stichtag, interval)

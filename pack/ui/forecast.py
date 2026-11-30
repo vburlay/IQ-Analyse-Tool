@@ -586,11 +586,6 @@ def render_forecast_tab():
             html.Div(
                 [
                     html.Div(
-                        f"Prognose für Fälle mit Bezug zum Ankerjahr {default_year}",
-                        id="forecast-section-title",
-                        style=SUBTITLE_STYLE,
-                    ),
-                    html.Div(
                         "Eindeutige Fälle, deren Ankerzeitraum das ausgewählte Jahr überschneidet. "
                         "Die Zeitachse zeigt das erste Ladedatum. Illustrative Prognose auf Basis "
                         "der lokal gespeicherten Daten, ohne Folgegründe 101, 106 und 107.",
@@ -670,12 +665,17 @@ def render_forecast_tab():
             dcc.Tab(label="Prognoseabgleich", value="checks", style=tab_style, selected_style=tab_style),
         ], style=SECTION_STYLE),
         html.Div([
-            html.Button(
-                "Vorschau", id="forecast-preview-btn", n_clicks=0, style=REFRESH_BUTTON_STYLE,
-            ),
-        ], id="forecast-preview-toolbar", style={
-            **SECTION_STYLE, "display": "flex", "justifyContent": "flex-end",
-        }),
+            html.Div([
+                html.H3(
+                    f"Prognose für Fälle mit Bezug zum Ankerjahr {default_year}",
+                    id="forecast-section-title", style={**SUBTITLE_STYLE, "margin": 0},
+                ),
+                html.Button(
+                    "Vorschau", id="forecast-preview-btn", n_clicks=0,
+                    style={**REFRESH_BUTTON_STYLE, "flexShrink": 0, "marginLeft": "auto"},
+                ),
+            ], style={"display": "flex", "alignItems": "center", "gap": "12px"}),
+        ], id="forecast-preview-toolbar", style=SECTION_STYLE),
         html.Div(page.children[-3:], id="forecast-graphs-panel"),
         forecast_values_panel(values, saved_values),
         html.Div(

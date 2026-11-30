@@ -5,7 +5,7 @@ import pandas as pd
 import plotly.graph_objects as go
 
 from pack.services.forecast_check_service import load_forecast_checks
-from pack.ui.styles import ACCENT, BG_COLOR, CHART_CARD_STYLE, SUBTITLE_STYLE, TEXT, TEXT_MUTED
+from pack.ui.styles import ACCENT, BG_COLOR, CHART_CARD_STYLE, REFRESH_BUTTON_STYLE, SUBTITLE_STYLE, TEXT, TEXT_MUTED
 
 
 METRICS = (("cases", "Neue Fälle", "Fälle"), ("days", "Neue Lückentage", "Tage"))
@@ -161,7 +161,16 @@ def forecast_check_charts(scope, unit):
 
 def forecast_check_panel():
     return html.Section([
-        html.H3("Wochenprognose und SAP-Ist", style={**SUBTITLE_STYLE, "margin": "0 0 8px"}),
+        html.Div([
+            html.H3(
+                "Wochenprognose und SAP-Ist", id="forecast-check-title",
+                style={**SUBTITLE_STYLE, "margin": 0},
+            ),
+            html.Button(
+                "Vorschau", id="forecast-check-preview-btn", n_clicks=0,
+                style={**REFRESH_BUTTON_STYLE, "flexShrink": 0, "marginLeft": "auto"},
+            ),
+        ], style={"display": "flex", "alignItems": "center", "gap": "12px", "marginBottom": "12px"}),
         html.P(
             "Neue Fälle und Lückentage nach erstem Ladedatum. "
             "Folgegründe 101, 106 und 107 sind ausgeschlossen. "
@@ -181,4 +190,4 @@ def forecast_check_panel():
             ),
         ]),
         html.Div(id="forecast-check-charts"),
-    ], style={**CHART_CARD_STYLE, "color": TEXT})
+    ], style={**CHART_CARD_STYLE, "color": TEXT}, **{"aria-labelledby": "forecast-check-title"})
