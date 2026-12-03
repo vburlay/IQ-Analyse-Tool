@@ -155,8 +155,7 @@ def build_anchor_forecast_figures(
 
     full_data = df_filtered.copy().sort_values("IPL_dt")
     data, x_start, target_date = prepare_anchor_forecast_display_data(
-        full_data, selected_year, stichtag,
-    )
+        full_data, selected_year, stichtag,)
     cases_fig = go.Figure()
     days_fig = go.Figure()
     last_actual_week = full_data["IPL_dt"].max()
