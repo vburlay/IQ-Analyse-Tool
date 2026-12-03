@@ -161,6 +161,14 @@ def build_anchor_forecast_figures(
     days_fig = go.Figure()
     last_actual_week = full_data["IPL_dt"].max()
 
+    actual_labels = []
+    for week_start in data["IPL_dt"]:
+        week_end = week_start + pd.Timedelta(days=6)
+        start_format = "%d.%m." if week_start.year == week_end.year else "%d.%m.%Y"
+        actual_labels.append(f"Woche {week_start.strftime(start_format)}–{week_end:%d.%m.%Y}")
+    if actual_labels and x_start <= target_date and full_data["IPL_dt"].lt(x_start).any():
+        actual_labels[0] = f"Anfangsbestand am {x_start:%d.%m.%Y}"
+
     def forecast_trace(points):
         is_forecast = points["date"].gt(last_actual_week)
         return go.Scatter(
@@ -177,7 +185,8 @@ def build_anchor_forecast_figures(
             x=data["IPL_dt"], y=data["Kumulierte_Faelle"],
             mode="lines+markers", name="Ist-Wert",
             line=dict(width=3, color="#0b6fb3"), marker=dict(size=5),
-            hovertemplate="%{x|%d.%m.%Y}<br>Ist-Wert: %{y:.0f} Fälle<extra></extra>",
+            customdata=actual_labels,
+            hovertemplate="%{customdata}<br>Ist-Wert: %{y:.0f} Fälle<extra></extra>",
             zorder=2,
             legendrank=1,
         )
@@ -187,7 +196,8 @@ def build_anchor_forecast_figures(
             x=data["IPL_dt"], y=data["Kumulierte_Lueckentage"],
             mode="lines+markers", name="Ist-Wert",
             line=dict(width=3, color="#0b6fb3"), marker=dict(size=5),
-            hovertemplate="%{x|%d.%m.%Y}<br>Ist-Wert: %{y:.0f} Lückentage<extra></extra>",
+            customdata=actual_labels,
+            hovertemplate="%{customdata}<br>Ist-Wert: %{y:.0f} Lückentage<extra></extra>",
             zorder=2,
             legendrank=1,
         )
