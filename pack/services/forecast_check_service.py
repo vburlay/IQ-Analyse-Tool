@@ -53,31 +53,36 @@ def record_next_load_actuals(connection):
     actual_ipl = _latest_ipl(connection)
     if actual_ipl is None:
         return
-    week = actual_ipl - timedelta(days=actual_ipl.weekday())
+    latest_first_load = connection.execute(f"""
+        SELECT MAX(CAST("/BIC/YBWRELAD" AS DATE)) FROM "{TABLE_RAW}"
+    """).fetchone()[0]
+    if latest_first_load is None:
+        return
+
+    # A delivery must reach the end of the target week and contain first-load
+    # dates from that week or later before a missing cohort can count as zero.
+    latest_eligible_week = min(actual_ipl - timedelta(days=6), latest_first_load)
     pending = connection.execute("""
-        SELECT run_id, ankerjahr, sachverhalt,
+        SELECT run_id, ankerjahr, sachverhalt, target_week,
                COALESCE(CAST(json_extract(values_snapshot, '$.exclude_followup_reasons') AS BOOLEAN), FALSE)
         FROM forecast_load_checks
         JOIN forecast_runs USING (run_id)
         LEFT JOIN forecast_run_values USING (run_id)
-        WHERE actual_ipl IS NULL AND base_ipl < ? AND target_week = ?
-    """, [actual_ipl, week]).fetchall()
+        WHERE actual_ipl IS NULL AND base_ipl < ? AND target_week <= ?
+    """, [actual_ipl, latest_eligible_week]).fetchall()
     totals = {}
-    for run_id, year, sachverhalt, legacy_filter in pending:
+    for run_id, year, sachverhalt, target_week, legacy_filter in pending:
         year = "all" if year == ALL_ANCHOR_YEARS else year
         scope = (year, sachverhalt, legacy_filter)
         if scope not in totals:
             data = load_anchor_cohort_weekly_data(
                 sachverhalt, year, exclude_followup_reasons=legacy_filter, connection=connection,
             )
-            if data.empty:
-                totals[scope] = (0, 0)
-            else:
-                observed = data.loc[data["IPL_dt"] == pd.Timestamp(week)]
-                totals[scope] = (
-                    int(observed["FAELLE"].sum()), round(observed["TAGEN"].clip(lower=0).sum()),
-                )
-        cases, days = totals[scope]
+            totals[scope] = data.set_index("IPL_dt") if not data.empty else data
+        weekly = totals[scope]
+        observed = weekly.loc[weekly.index == pd.Timestamp(target_week)]
+        cases = int(observed["FAELLE"].sum())
+        days = round(observed["TAGEN"].clip(lower=0).sum())
         connection.execute("""
             UPDATE forecast_load_checks
             SET actual_ipl = ?, actual_cases = ?, actual_days = ?

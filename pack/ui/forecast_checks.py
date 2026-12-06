@@ -91,16 +91,47 @@ def _scoped_checks(scope):
     )
 
 
-def forecast_check_charts(scope):
+def _week_status(data):
+    latest_ipl = pd.to_datetime(get_latest_ipl_value(), errors="coerce")
+    completed = data["actual_ipl"].notna()
+    overdue = ~completed & (data["target_week"] + timedelta(days=7) <= latest_ipl)
+    return completed, overdue
+
+
+def _default_week(data, completed):
+    return data.loc[completed, "target_week"].max() if completed.any() else data["target_week"].max()
+
+
+def forecast_check_weeks(scope):
+    data = _scoped_checks(scope)
+    if data.empty:
+        return [], None, "", True
+    completed, overdue = _week_status(data)
+    options = [
+        {
+            "label": html.Span([
+                html.Strong(f"{row.target_week:%d.%m.%Y}"),
+                html.Span("Abgeglichen" if completed.loc[row.Index] else
+                          "SAP-Stand ausstehend" if overdue.loc[row.Index] else "SAP-Ist ausstehend"),
+            ], className="forecast-week-label"),
+            "value": row.target_week.date().isoformat(),
+        }
+        for row in data.sort_values("target_week").itertuples()
+    ]
+    count = int(completed.sum())
+    summary = f"{count} von {len(data)} Wochen abgeglichen"
+    return options, _default_week(data, completed).date().isoformat(), summary, False
+
+
+def forecast_check_charts(scope, selected_week=None):
     data = _scoped_checks(scope)
     if data.empty:
         return html.P("Für diese Auswahl ist keine Wochenprognose gespeichert. "
                       "Mit „Prognose berechnen“ speichern Sie einen neuen Lauf.")
 
-    latest_ipl = pd.to_datetime(get_latest_ipl_value(), errors="coerce")
-    completed = data["actual_ipl"].notna()
-    missed = ~completed & (data["target_week"] + timedelta(days=7) <= latest_ipl)
-    week = data.loc[completed, "target_week"].max() if completed.any() else data["target_week"].max()
+    completed, missed = _week_status(data)
+    requested = pd.to_datetime(selected_week, errors="coerce")
+    week = requested if data["target_week"].eq(requested).any() else _default_week(data, completed)
     latest = data.loc[data["target_week"] == week]
     row = latest.iloc[0]
     sunday = week + timedelta(days=6)
@@ -108,17 +139,10 @@ def forecast_check_charts(scope):
     if pd.notna(row.actual_ipl):
         metadata.append(f"SAP-IPL {row.actual_ipl:%d.%m.%Y}")
     else:
-        metadata.append("Zielwoche ohne Abgleich" if missed.loc[row.name] else "SAP-Ist ausstehend")
-    pending_notes = [
-        html.P(f"{item.target_week:%d.%m.%Y} · "
-               + ("Zielwoche ohne Abgleich" if missed.loc[item.Index] else "SAP-Ist ausstehend"),
-               className="forecast-check-meta")
-        for item in data.loc[~completed & (data["target_week"] != week)].itertuples()
-    ]
+        metadata.append("Passender SAP-Datenstand ausstehend" if missed.loc[row.name] else "SAP-Ist ausstehend")
     return [
         html.P(" · ".join(metadata), className="forecast-check-meta"),
         _chart_row([_first_check(latest, *metric) for metric in METRICS]),
-        *pending_notes,
     ]
 
 
@@ -150,6 +174,11 @@ def forecast_check_panel():
             "Abweichung in Prozent bezogen auf die Wochenprognose.",
             style={"color": TEXT_MUTED, "fontSize": "15px", "margin": "0 0 12px"},
         ),
+        html.Div([
+            html.Div(id="forecast-check-week-summary", role="status", className="forecast-check-meta"),
+            dcc.RadioItems(id="forecast-check-week", options=[], className="forecast-week-strip"),
+        ], id="forecast-check-week-picker", hidden=True, role="group",
+           **{"aria-label": "Gespeicherte Zielwochen"}),
         html.Div(id="forecast-check-charts"),
         html.Div([
             html.Label("Einheit im Verlauf", htmlFor="forecast-check-unit", style={"marginRight": "12px"}),

@@ -24,7 +24,7 @@ from pack.forecast_runs import (
 )
 from pack.hana_import import HanaImportError, clear_local_database, ensure_local_database, refresh_from_hana
 from pack.services.forecast_check_service import load_forecast_checks, prepare_next_load_check
-from pack.ui.forecast_checks import _difference, _history_chart, forecast_check_charts
+from pack.ui.forecast_checks import _difference, _history_chart, forecast_check_charts, forecast_check_weeks
 from pack.services.forecast_service import calculate_stichtag_forecast
 from pack.services.quality_service import load_quality_report
 from pack.ui.callbacks import register_callbacks
@@ -153,14 +153,18 @@ class ForecastRunsTests(unittest.TestCase):
         save_forecast_run(run, load_check=check)
         self.assertTrue(load_forecast_checks("000")["actual_ipl"].isna().all())
 
-        import_sap("20251013", [
+        import_sap("20251013", [("3", "2025-10-13", 25, None)])
+        self.assertTrue(load_forecast_checks("000")["actual_ipl"].isna().all())
+        import_sap("20251020", [("6", "2025-10-06", 300, None)])
+        self.assertTrue(load_forecast_checks("000")["actual_ipl"].isna().all())
+        import_sap("20251020", [
             ("3", "2025-10-13", 25, None), ("4", "2025-10-13", 100, "101"),
             ("5", "2025-10-13", 200, "106"), ("6", "2025-10-06", 300, None),
         ])
-        import_sap("20251014", [("3", "2025-10-13", 900, None)])
+        import_sap("20251021", [("3", "2025-10-13", 900, None)])
         result = load_forecast_checks("000")
         row = result.iloc[0]
-        self.assertEqual(row["actual_ipl"].date(), date(2025, 10, 13))
+        self.assertEqual(row["actual_ipl"].date(), date(2025, 10, 20))
         scope = {"year": 2025, "stichtag": self.target.isoformat(), "interval": .90}
         self.assertEqual(len(load_forecast_checks("000", **scope)), 1)
         for override in ({"year": 2026}, {"year": "all"}, {"stichtag": "2025-11-02"}, {"interval": .80}):
@@ -243,7 +247,7 @@ class ForecastRunsTests(unittest.TestCase):
         clear_forecast_runs()
         self.assertEqual(load_forecast_runs(), [])
 
-    def test_check_tab_shows_only_saved_forecasts_and_marks_missed_week(self):
+    def test_check_tab_shows_only_saved_forecasts_and_marks_overdue_week(self):
         scope = {"year": 2025, "sv": "000", "stichtag": self.target.isoformat(), "interval": 90}
         self.assertIn("keine Wochenprognose", forecast_check_charts(scope).children)
 
@@ -257,7 +261,17 @@ class ForecastRunsTests(unittest.TestCase):
         self.assertIn("SAP-Ist ausstehend", charts[0].children)
 
         with patch("pack.ui.forecast_checks.get_latest_ipl_value", return_value="2025-10-20"):
-            self.assertIn("Zielwoche ohne Abgleich", forecast_check_charts(scope)[0].children)
+            self.assertIn("Passender SAP-Datenstand ausstehend", forecast_check_charts(scope)[0].children)
+
+        save_forecast_run(self.make_run(), load_check=(date(2025, 10, 13), date(2025, 10, 20), 8, 60))
+        options, default_week, summary, hidden = forecast_check_weeks(scope)
+        self.assertEqual([option["value"] for option in options], ["2025-10-13", "2025-10-20"])
+        self.assertEqual(default_week, "2025-10-20")
+        self.assertEqual(summary, "0 von 2 Wochen abgeglichen")
+        self.assertFalse(hidden)
+        selected = forecast_check_charts(scope, "2025-10-13")
+        self.assertIn("13.10.2025", selected[0].children)
+        self.assertEqual(selected[1].children[0].children[1].children[2].children, "3")
 
     def test_forecast_views_keep_applied_results_when_filters_change(self):
         app = Dash(__name__)
@@ -268,11 +282,11 @@ class ForecastRunsTests(unittest.TestCase):
 
         with patch("pack.ui.callbacks.forecast_check_charts") as charts:
             for index, tab in enumerate(("graphs", "values", "checks")):
-                result = callback(tab, scope, [])
+                result = callback(tab, scope, [], None)
                 self.assertEqual([style["display"] == "block" for style in result[:3]],
                                  [other == index for other in range(3)])
                 self.assertIs(result[4], tab != "graphs")
-            charts.assert_called_once_with(scope)
+            charts.assert_called_once_with(scope, None)
 
     def test_filter_change_previews_shared_scope_without_saving_forecast(self):
         app = Dash(__name__)

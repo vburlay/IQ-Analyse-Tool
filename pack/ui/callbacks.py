@@ -1,5 +1,5 @@
 from pack.services.forecast_check_service import prepare_next_load_check
-from pack.ui.forecast_checks import forecast_check_charts, forecast_check_history
+from pack.ui.forecast_checks import forecast_check_charts, forecast_check_history, forecast_check_weeks
 from pack.ui.quality import render_quality_tab, overview_content
 from pack.services.quality_service import DISPLAY_DATES, load_quality_report, parse_source_date, text_filter_mask
 from pack.data_access import DATABASE_LOCK, load_anchor_monitoring_cases, load_anomaly_raw_records, load_forecast_actual_records
@@ -506,9 +506,10 @@ def register_callbacks(app):
         Input("forecast-view", "value"),
         Input("forecast-applied-scope", "data"),
         Input("forecast-values-grid", "rowData"),
+        Input("forecast-check-week", "value"),
     )
-    def show_forecast_view(view, applied, _rows):
-        charts = forecast_check_charts(applied) if applied and view == "checks" else no_update
+    def show_forecast_view(view, applied, _rows, week):
+        charts = forecast_check_charts(applied, week) if applied and view == "checks" else no_update
         return (
             {"display": "block" if view == "graphs" else "none"},
             {**SECTION_STYLE, "display": "block" if view == "values" else "none"},
@@ -516,6 +517,18 @@ def register_callbacks(app):
             charts,
             view != "graphs",
         )
+
+    @app.callback(
+        Output("forecast-check-week", "options"),
+        Output("forecast-check-week", "value"),
+        Output("forecast-check-week-summary", "children"),
+        Output("forecast-check-week-picker", "hidden"),
+        Input("forecast-view", "value"),
+        Input("forecast-applied-scope", "data"),
+        Input("forecast-values-grid", "rowData"),
+    )
+    def update_forecast_check_weeks(view, applied, _rows):
+        return forecast_check_weeks(applied) if applied and view == "checks" else (no_update,) * 4
 
     @app.callback(
         Output("forecast-check-history", "children"),
