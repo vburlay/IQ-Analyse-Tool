@@ -109,17 +109,17 @@ def forecast_check_weeks(scope):
     completed, overdue = _week_status(data)
     options = [
         {
-            "label": html.Span([
-                html.Strong(f"{row.target_week:%d.%m.%Y}"),
-                html.Span("Abgeglichen" if completed.loc[row.Index] else
-                          "SAP-Stand ausstehend" if overdue.loc[row.Index] else "SAP-Ist ausstehend"),
-            ], className="forecast-week-label"),
+            "label": f"{row.target_week:%d.%m.%Y} · " + (
+                "Abgeglichen" if completed.loc[row.Index] else
+                "SAP-Stand ausstehend" if overdue.loc[row.Index] else "SAP-Ist ausstehend"
+            ),
             "value": row.target_week.date().isoformat(),
         }
-        for row in data.sort_values("target_week").itertuples()
+        for row in data.sort_values("target_week", ascending=False).itertuples()
     ]
     count = int(completed.sum())
-    summary = f"{count} von {len(data)} Wochen abgeglichen"
+    label = "Woche" if len(data) == 1 else "Wochen"
+    summary = f"{count} von {len(data)} {label} abgeglichen"
     return options, _default_week(data, completed).date().isoformat(), summary, False
 
 
@@ -176,7 +176,15 @@ def forecast_check_panel():
         ),
         html.Div([
             html.Div(id="forecast-check-week-summary", role="status", className="forecast-check-meta"),
-            dcc.RadioItems(id="forecast-check-week", options=[], className="forecast-week-strip"),
+            dcc.Store(id="forecast-check-week-dates", data=[]),
+            html.Div([
+                html.Button("‹", id="forecast-check-prev-week", n_clicks=0,
+                            className="forecast-week-arrow", **{"aria-label": "Vorherige Woche"}),
+                dcc.Slider(id="forecast-check-week", min=0, max=1, step=1, value=0,
+                           marks={}, updatemode="mouseup", disabled=True, className="forecast-week-slider"),
+                html.Button("›", id="forecast-check-next-week", n_clicks=0,
+                            className="forecast-week-arrow", **{"aria-label": "Nächste Woche"}),
+            ], className="forecast-week-navigation"),
         ], id="forecast-check-week-picker", hidden=True, role="group",
            **{"aria-label": "Gespeicherte Zielwochen"}),
         html.Div(id="forecast-check-charts"),
@@ -190,5 +198,5 @@ def forecast_check_panel():
                 style={"display": "inline-block"},
             ),
         ], id="forecast-check-units", hidden=True, style={"marginTop": "14px"}),
-        html.Div(id="forecast-check-history"),
+        html.Div(id="forecast-check-history", className="forecast-check-history-scroll"),
     ], style={**CHART_CARD_STYLE, "color": TEXT}, **{"aria-labelledby": "forecast-check-title"})

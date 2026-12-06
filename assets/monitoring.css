@@ -768,33 +768,38 @@
     }
 }
 
-.forecast-week-strip {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
+#forecast-check-week-picker {
+    max-width: 24rem;
 }
 
-.forecast-week-strip label {
-    display: inline-flex;
+.forecast-week-navigation {
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 1fr) 2rem;
     align-items: center;
     gap: 8px;
-    padding: 8px 12px;
+}
+
+.forecast-week-arrow {
+    width: 2rem;
+    height: 2rem;
     border: 1px solid #d5dfea;
-    border-radius: 8px;
-    background: #f6f8fb;
-}
-
-.forecast-week-strip label:has(input:checked) {
-    border-color: #0b6fb3;
+    border-radius: 6px;
     background: #edf6fe;
+    color: #0b6fb3;
+    font: 600 1.25rem Arial, sans-serif;
+    cursor: pointer;
 }
 
-.forecast-week-label {
-    display: grid;
-    gap: 2px;
+.forecast-week-arrow:disabled {
+    opacity: .4;
+    cursor: default;
 }
 
-.forecast-week-label > span {
-    color: #526579;
-    font-size: 13px;
+.forecast-week-slider {
+    padding-bottom: 0;
+}
+
+.forecast-check-history-scroll {
+    max-height: 28rem;
+    overflow-y: auto;
 }

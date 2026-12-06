@@ -265,7 +265,7 @@ class ForecastRunsTests(unittest.TestCase):
 
         save_forecast_run(self.make_run(), load_check=(date(2025, 10, 13), date(2025, 10, 20), 8, 60))
         options, default_week, summary, hidden = forecast_check_weeks(scope)
-        self.assertEqual([option["value"] for option in options], ["2025-10-13", "2025-10-20"])
+        self.assertEqual([option["value"] for option in options], ["2025-10-20", "2025-10-13"])
         self.assertEqual(default_week, "2025-10-20")
         self.assertEqual(summary, "0 von 2 Wochen abgeglichen")
         self.assertFalse(hidden)
@@ -282,7 +282,7 @@ class ForecastRunsTests(unittest.TestCase):
 
         with patch("pack.ui.callbacks.forecast_check_charts") as charts:
             for index, tab in enumerate(("graphs", "values", "checks")):
-                result = callback(tab, scope, [], None)
+                result = callback(tab, scope, [], None, [])
                 self.assertEqual([style["display"] == "block" for style in result[:3]],
                                  [other == index for other in range(3)])
                 self.assertIs(result[4], tab != "graphs")

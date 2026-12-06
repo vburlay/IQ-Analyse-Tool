@@ -507,8 +507,10 @@ def register_callbacks(app):
         Input("forecast-applied-scope", "data"),
         Input("forecast-values-grid", "rowData"),
         Input("forecast-check-week", "value"),
+        Input("forecast-check-week-dates", "data"),
     )
-    def show_forecast_view(view, applied, _rows, week):
+    def show_forecast_view(view, applied, _rows, index, dates):
+        week = dates[index] if dates and index is not None and 0 <= index < len(dates) else None
         charts = forecast_check_charts(applied, week) if applied and view == "checks" else no_update
         return (
             {"display": "block" if view == "graphs" else "none"},
@@ -519,8 +521,10 @@ def register_callbacks(app):
         )
 
     @app.callback(
-        Output("forecast-check-week", "options"),
+        Output("forecast-check-week-dates", "data"),
+        Output("forecast-check-week", "max"),
         Output("forecast-check-week", "value"),
+        Output("forecast-check-week", "disabled"),
         Output("forecast-check-week-summary", "children"),
         Output("forecast-check-week-picker", "hidden"),
         Input("forecast-view", "value"),
@@ -528,7 +532,37 @@ def register_callbacks(app):
         Input("forecast-values-grid", "rowData"),
     )
     def update_forecast_check_weeks(view, applied, _rows):
-        return forecast_check_weeks(applied) if applied and view == "checks" else (no_update,) * 4
+        if not applied or view != "checks":
+            return (no_update,) * 6
+        options, default_week, summary, hidden = forecast_check_weeks(applied)
+        dates = [option["value"] for option in reversed(options)]
+        index = dates.index(default_week) if dates else 0
+        return dates, max(1, len(dates) - 1), index, len(dates) < 2, summary, hidden
+
+    @app.callback(
+        Output("forecast-check-week", "value", allow_duplicate=True),
+        Input("forecast-check-prev-week", "n_clicks"),
+        Input("forecast-check-next-week", "n_clicks"),
+        State("forecast-check-week", "value"),
+        State("forecast-check-week-dates", "data"),
+        prevent_initial_call=True,
+    )
+    def step_forecast_week(_prev, _next, index, dates):
+        if not dates or index is None:
+            return no_update
+        step = -1 if ctx.triggered_id == "forecast-check-prev-week" else 1
+        return min(max(index + step, 0), len(dates) - 1)
+
+    @app.callback(
+        Output("forecast-check-prev-week", "disabled"),
+        Output("forecast-check-next-week", "disabled"),
+        Input("forecast-check-week", "value"),
+        Input("forecast-check-week-dates", "data"),
+    )
+    def update_forecast_week_arrows(index, dates):
+        if index is None or not dates:
+            return True, True
+        return index <= 0, index >= len(dates) - 1
 
     @app.callback(
         Output("forecast-check-history", "children"),
