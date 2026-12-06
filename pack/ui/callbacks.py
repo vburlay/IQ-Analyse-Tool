@@ -2,7 +2,7 @@ from pack.services.forecast_check_service import prepare_next_load_check
 from pack.ui.forecast_checks import forecast_check_charts, forecast_check_history, forecast_check_weeks
 from pack.ui.quality import render_quality_tab, overview_content
 from pack.services.quality_service import DISPLAY_DATES, load_quality_report, parse_source_date, text_filter_mask
-from pack.data_access import DATABASE_LOCK, load_anchor_monitoring_cases, load_anomaly_raw_records, load_forecast_actual_records
+from pack.data_access import DATABASE_LOCK, load_anchor_monitoring_cases, load_anomaly_raw_records, load_current_forecast_actual_records
 from pack.ui.anomalies import build_severity_section
 import logging
 import threading
@@ -13,6 +13,7 @@ from pack.forecast_runs import ForecastRun, load_forecast_value_history, save_fo
 from pack.config import ANALYSIS_START_YEAR, MSD_COLUMN, RAW_BESTAND_COLUMNS
 
 from dash import ALL, Input, Output, State, ctx, html, no_update
+import pandas as pd
 
 from pack.services.forecast_service import (
     calculate_stichtag_forecast,
@@ -627,10 +628,13 @@ def register_callbacks(app):
         days = row["total_days"] if baseline else row["days"]
         empty = {"rowData": [], "rowCount": 0}
         try:
-            raw = load_forecast_actual_records(
-                row["start"], row["end"], selection["year"], selection["sv"], cases, days,
+            raw = load_current_forecast_actual_records(
+                row["start"], row["end"], selection["year"], selection["sv"],
                 exclude_followup_reasons=row.get("exclude_followup_reasons", False),
             )
+            if raw.empty:
+                return empty, "Keine passenden Datensätze im aktuellen Bestand DSO."
+            actual_days = pd.to_numeric(raw["/BIC/YBWRFTAGE"], errors="raise").sum()
             visible = raw
             for column, model in (request.get("filterModel") or {}).items():
                 if column not in RAW_BESTAND_COLUMNS:
@@ -644,27 +648,37 @@ def register_callbacks(app):
             batch = visible.iloc[request["startRow"]:request["endRow"]]
             records = format_forecast_raw_records(batch)
         except ValueError as exc:
-            if row.get("archived"):
-                return empty, "Zum gespeicherten Istwert liegt kein passender Nachweis im aktuellen Bestand DSO vor."
             return empty, str(exc)
         except Exception:
             logging.exception("Forecast Istwert records could not be loaded")
             return empty, "Die Rohdaten konnten nicht geladen werden."
 
-        if baseline:
-            message = f"Anfangsbestand · {cases:,.0f} Fälle · {days:,.0f} Lückentage"
+        period = "Anfangsbestand" if baseline else f"Woche ab {row['week']}"
+        actual_cases = len(raw)
+        same_cases = actual_cases == cases
+        same_days = abs(actual_days - days) <= 0.001
+        title = f"{period} · Bestand DSO"
+        if same_cases and same_days:
+            message = f"{title} · Übereinstimmung · {cases:,.0f} Fälle · {days:,.0f} Lückentage"
         else:
-            message = (
-                f"Woche ab {row['week']} · Fälle {row['total_cases'] - cases:,.0f} + {cases:,.0f}"
-                f" = {row['total_cases']:,.0f} · Lückentage {row['total_days'] - days:,.0f} + {days:,.0f}"
-                f" = {row['total_days']:,.0f}"
-            )
-        message = message.replace(",", ".")
-        latest_ipl = parse_source_date(raw["/BIC/YBWRIPL"].dropna().astype(str).max())
-        if latest_ipl:
-            message += f" · Letzter IPL der ausgewählten Zeilen {latest_ipl:%d.%m.%Y}"
-        if row.get("archived"):
-            message += " · Aktueller Bestand DSO mit übereinstimmender Fallzahl und Tagessumme"
+            differences = []
+            if not same_cases:
+                differences.append(f"{actual_cases - cases:+,.0f} Fälle")
+            if not same_days:
+                differences.append(f"{actual_days - days:+,.0f} Lückentage")
+            message = html.Div([
+                html.Strong(title),
+                html.Div(
+                    f"Gespeichert · {cases:,.0f} Fälle · {days:,.0f} Lückentage".replace(",", ".")
+                ),
+                html.Div(
+                    f"Aktuell · {actual_cases:,.0f} Fälle · {actual_days:,.0f} Lückentage".replace(",", ".")
+                ),
+                html.Div(("Abweichung · " + " · ".join(differences)).replace(",", "."),
+                         style={"fontWeight": "600"}),
+            ], style={"display": "grid", "gap": "3px", "paddingBottom": "8px"})
+        if isinstance(message, str):
+            message = message.replace(",", ".")
         return {"rowData": records, "rowCount": len(visible)}, message
 
     @app.callback(

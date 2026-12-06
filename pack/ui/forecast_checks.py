@@ -118,7 +118,7 @@ def forecast_check_weeks(scope):
         for row in data.sort_values("target_week", ascending=False).itertuples()
     ]
     count = int(completed.sum())
-    label = "Woche" if len(data) == 1 else "Wochen"
+    label = "Zielwoche" if len(data) == 1 else "Zielwochen"
     summary = f"{count} von {len(data)} {label} abgeglichen"
     return options, _default_week(data, completed).date().isoformat(), summary, False
 

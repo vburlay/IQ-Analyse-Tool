@@ -48,6 +48,32 @@ class AnomalyRawTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "stimmen nicht"):
             load_anomaly_raw_records("2025-07-14", 2025, "01a", 37, 100)
 
+    def test_forecast_details_show_current_rows_when_saved_days_differ(self):
+        self.write([self.row])
+        app = Dash(__name__)
+        register_callbacks(app)
+        callback = next(entry["callback"].__wrapped__ for key, entry in app.callback_map.items()
+                        if "forecast-values-dso-grid.getRowsResponse" in key)
+        selection = {
+            "year": 2025, "sv": "01a",
+            "row": {"week": "14.07.2025", "start": "2025-07-14", "end": "2025-07-21",
+                    "cases": 1, "days": 120, "archived": True},
+        }
+        request = {"startRow": 0, "endRow": 25}
+        response, message = callback(request, selection)
+        self.assertEqual(response["rowCount"], 1)
+        self.assertIn("Gespeichert · 1 Fälle · 120 Lückentage", str(message))
+        self.assertIn("Aktuell · 1 Fälle · 100 Lückentage", str(message))
+        self.assertIn("Abweichung · -20 Lückentage", str(message))
+
+        selection["row"]["days"] = 100
+        self.assertIn("Übereinstimmung", callback(request, selection)[1])
+
+        selection["sv"] = "04c"
+        response, message = callback(request, selection)
+        self.assertEqual(response["rowCount"], 0)
+        self.assertIn("Keine passenden Datensätze", message)
+
     def test_ambiguous_latest_rows_are_rejected(self):
         self.write([self.row, {**self.row, "/BIC/YBWRVA": "different"}])
         with self.assertRaisesRegex(ValueError, "Quellschlüssel"):

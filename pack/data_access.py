@@ -361,6 +361,19 @@ def load_anomaly_raw_records(
 def load_forecast_actual_records(
     start, end, anchor_year, sachverhalt, expected_cases, expected_days, *, exclude_followup_reasons=False,
 ):
+    result = load_current_forecast_actual_records(
+        start, end, anchor_year, sachverhalt, exclude_followup_reasons=exclude_followup_reasons,
+    )
+    days = pd.to_numeric(result["/BIC/YBWRFTAGE"], errors="raise").sum()
+    if len(result) != int(expected_cases) or abs(float(days) - float(expected_days)) > 0.001:
+        raise ValueError(
+            "Rohdaten und ausgewählter Istwert stimmen nicht überein. "
+            "Bitte die Prognose mit dem aktuellen Datenstand erneut berechnen."
+        )
+    return result
+
+
+def load_current_forecast_actual_records(start, end, anchor_year, sachverhalt, *, exclude_followup_reasons=False):
     from pack.config import RAW_BESTAND_COLUMNS
 
     params = []
@@ -382,7 +395,7 @@ def load_forecast_actual_records(
     where = " AND ".join(filters) or "TRUE"
     source = duck_query_df(f'SELECT {columns} FROM {TABLE_RAW} WHERE {where}', params)
     if source.empty:
-        raise ValueError("Die Daten wurden geändert. Bitte die Prognose erneut berechnen.")
+        return source
     keys = list(CASE_KEY_COLUMNS)
     source["_anchor"] = pd.to_datetime(source[keys[1]], errors="raise")
     source["_load"] = pd.to_datetime(source["/BIC/YBWRELAD"], errors="raise")
@@ -409,10 +422,4 @@ def load_forecast_actual_records(
     if exclude_followup_reasons:
         reasons = result["/BIC/YBWRWVGRD"].astype("string").str.strip()
         result = result.loc[~reasons.isin(EXCLUDED_FORECAST_REASONS)]
-    days = pd.to_numeric(result["/BIC/YBWRFTAGE"], errors="raise").sum()
-    if len(result) != int(expected_cases) or abs(float(days) - float(expected_days)) > 0.001:
-        raise ValueError(
-            "Rohdaten und ausgewählter Istwert stimmen nicht überein. "
-            "Bitte die Prognose mit dem aktuellen Datenstand erneut berechnen."
-        )
     return result

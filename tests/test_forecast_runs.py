@@ -267,7 +267,7 @@ class ForecastRunsTests(unittest.TestCase):
         options, default_week, summary, hidden = forecast_check_weeks(scope)
         self.assertEqual([option["value"] for option in options], ["2025-10-20", "2025-10-13"])
         self.assertEqual(default_week, "2025-10-20")
-        self.assertEqual(summary, "0 von 2 Wochen abgeglichen")
+        self.assertEqual(summary, "0 von 2 Zielwochen abgeglichen")
         self.assertFalse(hidden)
         selected = forecast_check_charts(scope, "2025-10-13")
         self.assertIn("13.10.2025", selected[0].children)
