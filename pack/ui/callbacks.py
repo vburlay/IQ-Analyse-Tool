@@ -590,26 +590,24 @@ def register_callbacks(app):
         Output("forecast-values-dso-content", "hidden"),
         Output("forecast-values-dso-anchor", "children"),
         Output("forecast-values-selection", "data"),
-        Output("forecast-values-grid", "getRowStyle"),
         Input("forecast-values-grid", "cellClicked"),
         Input("forecast-values-grid", "rowData"),
         prevent_initial_call=True,
     )
     def show_forecast_evidence(click, rows):
-        empty = (False, True, None, None, {"styleConditions": []})
+        empty = (False, True, None, None)
         if "forecast-values-grid.cellClicked" not in ctx.triggered_prop_ids:
             return empty
         selected_id = (click or {}).get("rowId")
-        row = next((row for row in rows or [] if row["id"] == selected_id and row["status"] == "Ist"), None)
+        row = next((
+            row for row in rows or []
+            if row["id"] == selected_id and row["status"] == "Ist" and "start" in row and "end" in row
+        ), None)
         if row is None:
             return empty
         return (
             True, False, html.Div(forecast_evidence_grid(), key=row["id"]),
             {"year": row["year"], "sv": row["sv"], "row": row},
-            {"styleConditions": [{
-                "condition": f"params.data && params.data.id === '{row['id']}'",
-                "style": {"backgroundColor": "#fff4ce"},
-            }]},
         )
 
     @app.callback(

@@ -374,6 +374,27 @@ def load_forecast_actual_records(
 
 
 def load_current_forecast_actual_records(start, end, anchor_year, sachverhalt, *, exclude_followup_reasons=False):
+    source = _load_forecast_actual_source(anchor_year, sachverhalt)
+    return _select_forecast_actual_records(source, start, end, exclude_followup_reasons)
+
+
+def load_forecast_actual_totals(periods, anchor_year, sachverhalt, *, exclude_followup_reasons=False):
+    """Summarize the same source records used by Bestand DSO for each period."""
+    source = _load_forecast_actual_source(anchor_year, sachverhalt)
+    totals = {}
+    for start, end in periods:
+        try:
+            records = _select_forecast_actual_records(source, start, end, exclude_followup_reasons)
+            if not records.empty:
+                days = pd.to_numeric(records["/BIC/YBWRFTAGE"], errors="raise").sum()
+                totals[start, end] = (len(records), days)
+        except ValueError:
+            # Bestand DSO reports invalid or ambiguous records for this period.
+            continue
+    return totals
+
+
+def _load_forecast_actual_source(anchor_year, sachverhalt):
     from pack.config import RAW_BESTAND_COLUMNS
 
     params = []
@@ -404,11 +425,20 @@ def load_current_forecast_actual_records(start, end, anchor_year, sachverhalt, *
         values = source[column].astype("string")
         source[column] = values.mask(values.str.strip().eq("").fillna(False))
     group_keys = [keys[0], "_anchor", *CASE_EXTRA_KEY_COLUMNS]
-    load_counts = source.groupby(group_keys, dropna=False)["_load"].transform("nunique")
+    source["_load_counts"] = source.groupby(group_keys, dropna=False)["_load"].transform("nunique")
+    return source
+
+
+def _select_forecast_actual_records(source, start, end, exclude_followup_reasons):
+    from pack.config import RAW_BESTAND_COLUMNS
+
+    if source.empty:
+        return source
+    group_keys = [CASE_KEY_COLUMNS[0], "_anchor", *CASE_EXTRA_KEY_COLUMNS]
     in_period = source["_load"].lt(pd.Timestamp(end))
     if start is not None:
         in_period &= source["_load"].ge(pd.Timestamp(start))
-    if (load_counts[in_period] > 1).any():
+    if (source.loc[in_period, "_load_counts"] > 1).any():
         raise ValueError("Erstes Ladedatum ist je Fallschlüssel nicht eindeutig. Eine genaue Zuordnung ist nicht möglich.")
     cohort = source.loc[in_period].copy()
     latest = cohort.groupby(group_keys, dropna=False)["_ipl"].transform("max")

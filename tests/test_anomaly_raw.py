@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -13,6 +14,7 @@ from pack.data_access import (
 )
 from pack.services.quality_service import build_quality_report
 from pack.ui.callbacks import register_callbacks
+from pack.ui.forecast import forecast_value_history_rows
 
 
 class AnomalyRawTests(unittest.TestCase):
@@ -73,6 +75,28 @@ class AnomalyRawTests(unittest.TestCase):
         response, message = callback(request, selection)
         self.assertEqual(response["rowCount"], 0)
         self.assertIn("Keine passenden Datensätze", message)
+
+    def test_forecast_cells_only_mark_discrepancies_with_dso_records(self):
+        self.write([self.row])
+        week = {
+            "id": "week", "status": "Ist", "start": "2025-07-14", "end": "2025-07-21",
+            "cases": 1, "days": 120, "total_cases": 9, "total_days": 900,
+        }
+        snapshot = {"year": 2025, "sv": "01a", "rows": [
+            week,
+            {**week, "id": "new-case", "cases": 0, "days": 100},
+            {**week, "id": "both-changed", "cases": 0},
+            {**week, "id": "matching", "days": 100},
+            {**week, "id": "empty", "start": "2025-07-21", "end": "2025-07-28"},
+            {**week, "id": "baseline", "start": None, "total_cases": 1},
+            {**week, "id": "forecast", "status": "Prognose"},
+        ]}
+        rows = forecast_value_history_rows([("run", datetime(2025, 7, 28), snapshot)])
+        self.assertEqual([set(row["actual_differences"]) for row in rows], [
+            {"days"}, {"cases"}, {"cases", "days"}, set(), set(), {"total_days"}, set(),
+        ])
+        self.assertIn("Δ -20", rows[0]["actual_differences"]["days"])
+        self.assertIn("Δ +1", rows[1]["actual_differences"]["cases"])
 
     def test_ambiguous_latest_rows_are_rejected(self):
         self.write([self.row, {**self.row, "/BIC/YBWRVA": "different"}])

@@ -1,10 +1,14 @@
+import logging
+from collections import defaultdict
 from typing import Optional
 from uuid import uuid4
 
+import duckdb
 import pandas as pd
 import plotly.graph_objects as go
 from dash import html, dcc
 
+from pack.data_access import load_forecast_actual_totals
 from pack.forecast_runs import ALL_ANCHOR_YEARS, load_forecast_runs, load_forecast_value_history
 from pack.config import ANALYSIS_START_YEAR, RAW_BESTAND_DISPLAY_COLUMNS
 from pack.ui.styles import *
@@ -143,15 +147,15 @@ def prepare_anchor_forecast_display_data(
     return visible, start_date, target_date
 
 
-def forecast_week_label(week_start):
+def forecast_week_label(week_start, *, prefix="Woche "):
     week_end = week_start + pd.Timedelta(days=6)
     start_format = "%d.%m." if week_start.year == week_end.year else "%d.%m.%Y"
-    return f"Woche {week_start.strftime(start_format)}–{week_end:%d.%m.%Y}"
+    return f"{prefix}{week_start.strftime(start_format)}–{week_end:%d.%m.%Y}"
 
 
 def forecast_table_week_label(value):
     week_start = pd.to_datetime(value, format="%d.%m.%Y", errors="coerce")
-    return value if pd.isna(week_start) else forecast_week_label(week_start)
+    return value if pd.isna(week_start) else forecast_week_label(week_start, prefix="")
 
 
 def build_anchor_forecast_figures(
@@ -376,36 +380,18 @@ def forecast_values_data(dataset, result, target, year, sachverhalt, calculated_
     return context
 
 
-FORECAST_ACTUAL_COLUMNS = {
-    "cases": "FAELLE",
-    "total_cases": "Kumulierte_Faelle",
-    "days": "TAGEN",
-    "total_days": "Kumulierte_Lueckentage",
-}
-
-
-def _forecast_value_differences(row, weekly):
-    if weekly.empty or "start" not in row:
+def _forecast_value_differences(row, totals):
+    if totals is None:
         return {}
-    if row["start"] is None:
-        earlier = weekly.loc[weekly.index < pd.Timestamp(row["end"])]
-        if earlier.empty:
-            return {}
-        actual = earlier.iloc[-1]
-    else:
-        week = pd.Timestamp(row["start"])
-        if week not in weekly.index:
-            return {}
-        actual = weekly.loc[week]
+    fields = ("total_cases", "total_days") if row["start"] is None else ("cases", "days")
 
     def format_value(value, *, signed=False):
         pattern = "+,.3f" if signed else ",.3f"
         return format(value, pattern).rstrip("0").rstrip(".").translate(str.maketrans(",.", ".,"))
 
     differences = {}
-    for field, column in FORECAST_ACTUAL_COLUMNS.items():
+    for field, current in zip(fields, totals):
         saved = row.get(field)
-        current = actual[column]
         if pd.notna(saved) and pd.notna(current) and abs(current - saved) > 0.001:
             differences[field] = (
                 f"Gespeichert: {format_value(saved)} · Aktuell: {format_value(current)}"
@@ -416,21 +402,31 @@ def _forecast_value_differences(row, weekly):
 
 def forecast_value_history_rows(history, current_run_id=None):
     rows = []
+    periods_by_cohort = defaultdict(set)
+    for _, _, snapshot in history:
+        cohort = (str(snapshot["year"]), snapshot["sv"], snapshot.get("exclude_followup_reasons", False))
+        for row in snapshot["rows"]:
+            if row["status"] == "Ist" and "start" in row and "end" in row:
+                periods_by_cohort[cohort].add((row["start"], row["end"]))
+
     actual_by_cohort = {}
+    for (year, sachverhalt, exclude_reasons), periods in periods_by_cohort.items():
+        try:
+            actual_by_cohort[year, sachverhalt, exclude_reasons] = load_forecast_actual_totals(
+                periods, year, sachverhalt, exclude_followup_reasons=exclude_reasons,
+            )
+        except (duckdb.Error, ValueError, KeyError):
+            logging.exception("Bestand DSO totals could not be calculated for %s / %s", year, sachverhalt)
+
     for run_id, created_at, snapshot in history:
         year = snapshot["year"]
         sachverhalt = snapshot["sv"]
         exclude_reasons = snapshot.get("exclude_followup_reasons", False)
-        cohort = (str(year), sachverhalt, exclude_reasons)
+        actual = actual_by_cohort.get((str(year), sachverhalt, exclude_reasons), {})
         for row in snapshot["rows"]:
             differences = {}
-            if row["status"] == "Ist" and "start" in row:
-                if cohort not in actual_by_cohort:
-                    weekly = prepare_anchor_forecast_plot_dataset(
-                        sachverhalt, year, exclude_followup_reasons=exclude_reasons,
-                    )
-                    actual_by_cohort[cohort] = weekly.set_index("IPL_dt") if not weekly.empty else weekly
-                differences = _forecast_value_differences(row, actual_by_cohort[cohort])
+            if row["status"] == "Ist" and "start" in row and "end" in row:
+                differences = _forecast_value_differences(row, actual.get((row["start"], row["end"])))
             rows.append({
                 **row,
                 "week_label": forecast_table_week_label(row.get("week")),
@@ -503,9 +499,10 @@ def forecast_values_panel(saved_history):
     values_grid = make_grid(
         "forecast-values-grid", forecast_value_history_rows(saved_history), column_defs,
         get_row_id="params.data.id",
-        row_class_rules={"forecast-current-run": "params.data && params.data.archived === false && params.data.status === 'Prognose'"},
     )
-    values_grid.dashGridOptions.update(paginationPageSize=25, paginationPageSizeSelector=[10, 25, 50, 100])
+    values_grid.dashGridOptions.update(
+        paginationPageSize=25, paginationPageSizeSelector=[10, 25, 50, 100], suppressRowHoverHighlight=True,
+    )
     return html.Div([
         html.P(
             "Nach Berechnungszeitpunkt und Woche sortiert. Werte werden auf ganze Fälle und Tage gerundet angezeigt.",
