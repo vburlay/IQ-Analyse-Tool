@@ -9,9 +9,7 @@ from pack.config import ANALYSIS_START_YEAR, RAW_BESTAND_DISPLAY_COLUMNS
 from pack.services.quality_service import case_key_frame, complete_case_keys
 from pack.ui.styles import PAGE_STYLE, PAGE_WIDTH, CHART_CARD_STYLE, SECTION_STYLE, SUBTITLE_STYLE, BG_COLOR
 
-
 QUALITY_GRID_HEIGHT = "clamp(680px, 72vh, 1100px)"
-
 
 def render_quality_tab():
     layout = html.Div([
