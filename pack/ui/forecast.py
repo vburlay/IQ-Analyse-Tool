@@ -514,7 +514,7 @@ def forecast_values_panel(saved_history=()):
         html.P(
             "Abweichungen werden mit dem Bestand DSO abgeglichen …",
             id="forecast-values-check-status", role="status", hidden=True,
-            style={**note_style, "color": "#a65b5b"},
+            style={**note_style, "color": "#a13636"},
         ),
         html.Div(values_grid, style=CHART_CARD_STYLE),
         dcc.Store(id="forecast-values-selection"),
