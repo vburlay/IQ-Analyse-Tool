@@ -7,3 +7,11 @@ window.dashAgGridFunctions.compareForecastDates = function (left, right) {
     };
     return dateKey(left).localeCompare(dateKey(right));
 };
+
+window.dashAgGridFunctions.forecastActualDifferenceTooltip = function (params) {
+    return params.data?.actual_differences?.[params.colDef.field];
+};
+
+window.dashAgGridFunctions.forecastHasActualDifference = function (params) {
+    return Boolean(window.dashAgGridFunctions.forecastActualDifferenceTooltip(params));
+};

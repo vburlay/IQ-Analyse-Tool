@@ -143,6 +143,17 @@ def prepare_anchor_forecast_display_data(
     return visible, start_date, target_date
 
 
+def forecast_week_label(week_start):
+    week_end = week_start + pd.Timedelta(days=6)
+    start_format = "%d.%m." if week_start.year == week_end.year else "%d.%m.%Y"
+    return f"Woche {week_start.strftime(start_format)}–{week_end:%d.%m.%Y}"
+
+
+def forecast_table_week_label(value):
+    week_start = pd.to_datetime(value, format="%d.%m.%Y", errors="coerce")
+    return value if pd.isna(week_start) else forecast_week_label(week_start)
+
+
 def build_anchor_forecast_figures(
     df_filtered: pd.DataFrame,
     forecast_result: Optional[dict] = None,
@@ -160,11 +171,7 @@ def build_anchor_forecast_figures(
     days_fig = go.Figure()
     last_actual_week = full_data["IPL_dt"].max()
 
-    actual_labels = []
-    for week_start in data["IPL_dt"]:
-        week_end = week_start + pd.Timedelta(days=6)
-        start_format = "%d.%m." if week_start.year == week_end.year else "%d.%m.%Y"
-        actual_labels.append(f"Woche {week_start.strftime(start_format)}–{week_end:%d.%m.%Y}")
+    actual_labels = [forecast_week_label(week_start) for week_start in data["IPL_dt"]]
     if actual_labels and x_start <= target_date and full_data["IPL_dt"].lt(x_start).any():
         actual_labels[0] = f"Anfangsbestand am {x_start:%d.%m.%Y}"
 
@@ -369,21 +376,74 @@ def forecast_values_data(dataset, result, target, year, sachverhalt, calculated_
     return context
 
 
+FORECAST_ACTUAL_COLUMNS = {
+    "cases": "FAELLE",
+    "total_cases": "Kumulierte_Faelle",
+    "days": "TAGEN",
+    "total_days": "Kumulierte_Lueckentage",
+}
+
+
+def _forecast_value_differences(row, weekly):
+    if weekly.empty or "start" not in row:
+        return {}
+    if row["start"] is None:
+        earlier = weekly.loc[weekly.index < pd.Timestamp(row["end"])]
+        if earlier.empty:
+            return {}
+        actual = earlier.iloc[-1]
+    else:
+        week = pd.Timestamp(row["start"])
+        if week not in weekly.index:
+            return {}
+        actual = weekly.loc[week]
+
+    def format_value(value, *, signed=False):
+        pattern = "+,.3f" if signed else ",.3f"
+        return format(value, pattern).rstrip("0").rstrip(".").translate(str.maketrans(",.", ".,"))
+
+    differences = {}
+    for field, column in FORECAST_ACTUAL_COLUMNS.items():
+        saved = row.get(field)
+        current = actual[column]
+        if pd.notna(saved) and pd.notna(current) and abs(current - saved) > 0.001:
+            differences[field] = (
+                f"Gespeichert: {format_value(saved)} · Aktuell: {format_value(current)}"
+                f" · Δ {format_value(current - saved, signed=True)}"
+            )
+    return differences
+
+
 def forecast_value_history_rows(history, current_run_id=None):
-    return [
-        {
-            **row,
-            "id": row["id"] if run_id == current_run_id else f"{run_id}:{row['id']}",
-            "year": str(snapshot["year"]),
-            "sv": snapshot["sv"],
-            "calculated": created_at.strftime("%d.%m.%Y %H:%M:%S"),
-            "archived": run_id != current_run_id,
-            "origin": "Aktuell" if run_id == current_run_id else "Historie",
-            "exclude_followup_reasons": snapshot.get("exclude_followup_reasons", False),
-        }
-        for run_id, created_at, snapshot in history
-        for row in snapshot["rows"]
-    ]
+    rows = []
+    actual_by_cohort = {}
+    for run_id, created_at, snapshot in history:
+        year = snapshot["year"]
+        sachverhalt = snapshot["sv"]
+        exclude_reasons = snapshot.get("exclude_followup_reasons", False)
+        cohort = (str(year), sachverhalt, exclude_reasons)
+        for row in snapshot["rows"]:
+            differences = {}
+            if row["status"] == "Ist" and "start" in row:
+                if cohort not in actual_by_cohort:
+                    weekly = prepare_anchor_forecast_plot_dataset(
+                        sachverhalt, year, exclude_followup_reasons=exclude_reasons,
+                    )
+                    actual_by_cohort[cohort] = weekly.set_index("IPL_dt") if not weekly.empty else weekly
+                differences = _forecast_value_differences(row, actual_by_cohort[cohort])
+            rows.append({
+                **row,
+                "week_label": forecast_table_week_label(row.get("week")),
+                "id": row["id"] if run_id == current_run_id else f"{run_id}:{row['id']}",
+                "year": str(year),
+                "sv": sachverhalt,
+                "calculated": created_at.strftime("%d.%m.%Y %H:%M:%S"),
+                "archived": run_id != current_run_id,
+                "origin": "Aktuell" if run_id == current_run_id else "Historie",
+                "exclude_followup_reasons": exclude_reasons,
+                "actual_differences": differences,
+            })
+    return rows
 
 
 def forecast_evidence_grid():
@@ -407,9 +467,13 @@ def forecast_values_panel(saved_history):
     identity_columns = [
         {"headerName": label, "field": field, "minWidth": width, "headerClass": "header-datenstand",
          **({"comparator": {"function": "compareForecastDates"}} if field in ("week", "calculated") else {}),
-         **({"tooltipField": "target", "sort": "asc"} if field == "week" else {})}
+         **({
+             "tooltipField": "target", "sort": "asc", "sortIndex": 1,
+             "valueFormatter": {"function": "params.data ? params.data.week_label : params.value"},
+         } if field == "week" else {}),
+         **({"sort": "desc", "sortIndex": 0} if field == "calculated" else {})}
         for field, label, width in (
-            ("week", "Woche", 150), ("calculated", "Berechnet am", 170), ("status", "Status", 100),
+            ("week", "Woche", 250), ("calculated", "Berechnet am", 170), ("status", "Status", 100),
             ("year", "Ankerjahr", 110), ("sv", "Sachverhalt", 125), ("origin", "Quelle", 145),
         )
     ]
@@ -422,6 +486,8 @@ def forecast_values_panel(saved_history):
                     {"headerName": label, "field": field, "minWidth": 145, "flex": 1,
                      "wrapHeaderText": True, "autoHeaderHeight": True,
                      "headerClass": f"{header_class}-sub", "type": "numericColumn",
+                     "cellClassRules": {"forecast-actual-difference": "forecastHasActualDifference(params)"},
+                     "tooltipValueGetter": {"function": "forecastActualDifferenceTooltip(params)"},
                      "valueFormatter": {"function":
                          "params.value == null ? '—' : params.value.toLocaleString("
                          "'de-DE', {maximumFractionDigits: 0})"}}
@@ -442,7 +508,7 @@ def forecast_values_panel(saved_history):
     values_grid.dashGridOptions.update(paginationPageSize=25, paginationPageSizeSelector=[10, 25, 50, 100])
     return html.Div([
         html.P(
-            "Prognosewerte werden auf ganze Fälle und Tage gerundet angezeigt.",
+            "Nach Berechnungszeitpunkt und Woche sortiert. Werte werden auf ganze Fälle und Tage gerundet angezeigt.",
             style={"fontSize": "13px", "color": TEXT_MUTED, "margin": "0 0 10px"},
         ),
         html.Div(values_grid, style=CHART_CARD_STYLE),

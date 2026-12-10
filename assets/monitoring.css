@@ -803,3 +803,7 @@
     max-height: 28rem;
     overflow-y: auto;
 }
+
+.ag-theme-alpine .ag-cell.forecast-actual-difference {
+    background-color: #fff0cf;
+}
