@@ -505,14 +505,16 @@ def forecast_values_panel(saved_history=()):
     values_grid.dashGridOptions.update(
         paginationPageSize=25, paginationPageSizeSelector=[10, 25, 50, 100], suppressRowHoverHighlight=True,
     )
+    note_style = {"fontSize": "13px", "color": TEXT_MUTED, "margin": "0 0 10px"}
     return html.Div([
         html.P(
             "Nach Berechnungszeitpunkt und Woche sortiert. Werte werden auf ganze Fälle und Tage gerundet angezeigt.",
-            style={"fontSize": "13px", "color": TEXT_MUTED, "margin": "0 0 10px"},
+            style=note_style,
         ),
-        html.Div(
+        html.P(
             "Abweichungen werden mit dem Bestand DSO abgeglichen …",
             id="forecast-values-check-status", role="status", hidden=True,
+            style={**note_style, "color": "#a65b5b"},
         ),
         html.Div(values_grid, style=CHART_CARD_STYLE),
         dcc.Store(id="forecast-values-selection"),
