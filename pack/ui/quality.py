@@ -254,21 +254,25 @@ def overview_content(report):
         html.H3("Zeitliche Abdeckung je Sachverhalt",
                 style={"fontSize": "19px", "margin": "24px 0 10px", "fontWeight": "600"}),
         html.P(
-            "Pausen beziehen sich auf erstes Ladedatum zwischen erster und letzter Beobachtung. "
+            "ELAD = erstes Ladedatum. Pausen werden zwischen der ersten und letzten ELAD-Woche gezählt. "
             "IPL-Rückstand vergleicht Datenstände innerhalb der Auslieferung. "
             "Pausen sind reguläre Wochen ohne neue Fälle. Ein älterer IPL allein ist kein Datenfehler. "
             "Beide Angaben sind rein informativ und erhöhen den Anteil betroffener Fälle nicht.",
             style={"fontSize": "13px", "color": "#607286"}),
         dag.AgGrid(
             id="quality-coverage", rowData=report.coverage,
-            columnDefs=[{"headerName": c, "field": c, "minWidth": width,
-                         "flex": 3 if c == "Zeiträume ohne Einträge" else 1,
+            columnDefs=[{"headerName": label, "field": field, "minWidth": width,
+                         "flex": 3 if field == "Zeiträume ohne Einträge" else 1,
                          "headerClass": "pivot-highlighted-header"}
-                        for c, width in [
-                            ("Sachverhalt", 140), ("Erste Ladung", 150), ("Letzte erste Ladung", 180),
-                            ("Letzter IPL", 150), ("IPL-Rückstand (Tage)", 180),
-                            ("Wochen ohne Einträge", 190), ("Längste Pause (Wochen)", 200),
-                            ("Zeiträume ohne Einträge", 400),
+                        for field, label, width in [
+                            ("Sachverhalt", "Sachverhalt", 140),
+                            ("Erste Ladung", "Erste Ladung", 150),
+                            ("Letzte erste Ladung", "Letzte erste Ladung", 180),
+                            ("Letzter IPL", "Letzter IPL", 150),
+                            ("IPL-Rückstand (Tage)", "IPL-Rückstand (Tage)", 180),
+                            ("Wochen ohne Einträge", "Wochen ohne ELAD", 190),
+                            ("Längste Pause (Wochen)", "Längste ELAD-Pause (Wochen)", 260),
+                            ("Zeiträume ohne Einträge", "Zeiträume ohne ELAD", 400),
                         ]],
             defaultColDef={"sortable": True, "filter": True, "resizable": True},
             dashGridOptions={"pagination": True, "paginationPageSize": 20,
