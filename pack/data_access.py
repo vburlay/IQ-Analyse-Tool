@@ -375,16 +375,27 @@ def load_forecast_actual_records(
 
 def load_current_forecast_actual_records(start, end, anchor_year, sachverhalt, *, exclude_followup_reasons=False):
     source = _load_forecast_actual_source(anchor_year, sachverhalt)
-    return _select_forecast_actual_records(source, start, end, exclude_followup_reasons)
+    in_period = source["_load"].lt(pd.Timestamp(end))
+    if start is not None:
+        in_period &= source["_load"].ge(pd.Timestamp(start))
+    return _forecast_actual_records(source.loc[in_period], exclude_followup_reasons)
 
 
 def load_forecast_actual_totals(periods, anchor_year, sachverhalt, *, exclude_followup_reasons=False):
     """Summarize the same source records used by Bestand DSO for each period."""
-    source = _load_forecast_actual_source(anchor_year, sachverhalt)
+    source = _load_forecast_actual_source(anchor_year, sachverhalt).sort_values("_load", kind="stable")
+    dates = source["_load"]
     totals = {}
     for start, end in periods:
         try:
-            records = _select_forecast_actual_records(source, start, end, exclude_followup_reasons)
+            end_date = pd.Timestamp(end)
+            if pd.isna(end_date):
+                continue
+            first = 0 if start is None else dates.searchsorted(pd.Timestamp(start))
+            last = dates.searchsorted(end_date)
+            if first >= last:
+                continue
+            records = _forecast_actual_records(source.iloc[first:last], exclude_followup_reasons)
             if not records.empty:
                 days = pd.to_numeric(records["/BIC/YBWRFTAGE"], errors="raise").sum()
                 totals[start, end] = (len(records), days)
@@ -415,8 +426,6 @@ def _load_forecast_actual_source(anchor_year, sachverhalt):
     columns = ", ".join(f'"{column}"' for column in RAW_BESTAND_COLUMNS)
     where = " AND ".join(filters) or "TRUE"
     source = duck_query_df(f'SELECT {columns} FROM {TABLE_RAW} WHERE {where}', params)
-    if source.empty:
-        return source
     keys = list(CASE_KEY_COLUMNS)
     source["_anchor"] = pd.to_datetime(source[keys[1]], errors="raise")
     source["_load"] = pd.to_datetime(source["/BIC/YBWRELAD"], errors="raise")
@@ -424,31 +433,33 @@ def _load_forecast_actual_source(anchor_year, sachverhalt):
     for column in CASE_EXTRA_KEY_COLUMNS:
         values = source[column].astype("string")
         source[column] = values.mask(values.str.strip().eq("").fillna(False))
+    source = source.loc[source["_load"].notna()].copy()
     group_keys = [keys[0], "_anchor", *CASE_EXTRA_KEY_COLUMNS]
     source["_load_counts"] = source.groupby(group_keys, dropna=False)["_load"].transform("nunique")
+
+    # Periods are selected by load date. Resolve latest snapshots within each
+    # date, while retaining invalid groups so every affected period reports them.
+    keys_by_load = [*group_keys, "_load"]
+    latest = source.groupby(keys_by_load, dropna=False)["_ipl"].transform("max")
+    unresolved_loads = source["_load_counts"].gt(1)
+    source = source.loc[source["_ipl"].eq(latest) | unresolved_loads].drop_duplicates(
+        subset=list(RAW_BESTAND_COLUMNS),
+    ).copy()
+    source["_ipl_conflict"] = source.duplicated(keys_by_load)
     return source
 
 
-def _select_forecast_actual_records(source, start, end, exclude_followup_reasons):
+def _forecast_actual_records(cohort, exclude_followup_reasons):
     from pack.config import RAW_BESTAND_COLUMNS
 
-    if source.empty:
-        return source
-    group_keys = [CASE_KEY_COLUMNS[0], "_anchor", *CASE_EXTRA_KEY_COLUMNS]
-    in_period = source["_load"].lt(pd.Timestamp(end))
-    if start is not None:
-        in_period &= source["_load"].ge(pd.Timestamp(start))
-    if (source.loc[in_period, "_load_counts"] > 1).any():
+    if cohort["_load_counts"].gt(1).any():
         raise ValueError("Erstes Ladedatum ist je Fallschlüssel nicht eindeutig. Eine genaue Zuordnung ist nicht möglich.")
-    cohort = source.loc[in_period].copy()
-    latest = cohort.groupby(group_keys, dropna=False)["_ipl"].transform("max")
-    cohort = cohort.loc[cohort["_ipl"].eq(latest)]
-    result = cohort.loc[:, list(RAW_BESTAND_COLUMNS)].drop_duplicates()
-    if cohort.drop_duplicates(list(RAW_BESTAND_COLUMNS)).duplicated(group_keys).any():
+    if cohort["_ipl_conflict"].any():
         raise ValueError(
             "Mehrere unterschiedliche Rohdatensätze im letzten IPL je Fall. "
             "Für eine eindeutige Auswahl fehlt ein zusätzlicher Quellschlüssel."
         )
+    result = cohort.loc[:, list(RAW_BESTAND_COLUMNS)]
     if exclude_followup_reasons:
         reasons = result["/BIC/YBWRWVGRD"].astype("string").str.strip()
         result = result.loc[~reasons.isin(EXCLUDED_FORECAST_REASONS)]

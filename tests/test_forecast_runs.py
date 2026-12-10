@@ -273,6 +273,32 @@ class ForecastRunsTests(unittest.TestCase):
         self.assertIn("13.10.2025", selected[0].children)
         self.assertEqual(selected[1].children[0].children[1].children[2].children, "3")
 
+    def test_forecast_history_is_loaded_only_in_values_view(self):
+        run = self.make_run()
+        snapshot = {"year": 2025, "sv": "000", "rows": [
+            {"id": "ist-2025-10-06", "status": "Ist", "week": "06.10.2025",
+             "start": "2025-10-06", "end": "2025-10-13", "cases": 1, "days": 10},
+        ]}
+        save_forecast_run(run, snapshot)
+        app = Dash(__name__)
+        register_callbacks(app)
+        load_values = app.callback_map["forecast-values-grid.rowData"]["callback"].__wrapped__
+        with patch("pack.ui.forecast.load_forecast_actual_totals", return_value={
+            ("2025-10-06", "2025-10-13"): (2, 10),
+        }) as totals:
+            page = render_forecast_tab()
+            grid = next(component for component in page._traverse()
+                        if getattr(component, "id", None) == "forecast-values-grid")
+            self.assertEqual(grid.rowData, [])
+            self.assertIs(load_values("graphs", run.run_id), no_update)
+            self.assertIs(load_values("checks", run.run_id), no_update)
+            totals.assert_not_called()
+
+            rows = load_values("values", run.run_id)
+            totals.assert_called_once()
+            self.assertEqual(set(rows[0]["actual_differences"]), {"cases"})
+            self.assertFalse(rows[0]["archived"])
+
     def test_forecast_views_keep_applied_results_when_filters_change(self):
         app = Dash(__name__)
         register_callbacks(app)

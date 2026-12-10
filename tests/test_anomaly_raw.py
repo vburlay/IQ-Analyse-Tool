@@ -11,6 +11,7 @@ from dash import Dash
 from pack.config import CASE_KEY_COLUMNS, RAW_BESTAND_COLUMNS
 from pack.data_access import (
     load_anchor_cohort_weekly_data, load_anchor_year_diagnostics, load_anomaly_raw_records,
+    load_forecast_actual_totals,
 )
 from pack.services.quality_service import build_quality_report
 from pack.ui.callbacks import register_callbacks
@@ -47,6 +48,8 @@ class AnomalyRawTests(unittest.TestCase):
         result = load_anomaly_raw_records("2025-07-14", 2025, "01a", 1, 100)
         self.assertEqual(result.to_dict("records"), [self.row])
         self.assertEqual(list(result.columns), list(RAW_BESTAND_COLUMNS))
+        period = ("2025-07-14", "2025-07-21")
+        self.assertEqual(load_forecast_actual_totals([period], 2025, "01a"), {period: (1, 100)})
         with self.assertRaisesRegex(ValueError, "stimmen nicht"):
             load_anomaly_raw_records("2025-07-14", 2025, "01a", 37, 100)
 
@@ -102,6 +105,7 @@ class AnomalyRawTests(unittest.TestCase):
         self.write([self.row, {**self.row, "/BIC/YBWRVA": "different"}])
         with self.assertRaisesRegex(ValueError, "Quellschlüssel"):
             load_anomaly_raw_records("2025-07-14", 2025, "01a", 1, 100)
+        self.assertEqual(load_forecast_actual_totals([("2025-07-14", "2025-07-21")], 2025, "01a"), {})
 
     def test_each_additional_key_distinguishes_cases_in_the_same_ipl(self):
         rows = [
@@ -139,6 +143,8 @@ class AnomalyRawTests(unittest.TestCase):
         self.write([older, self.row])
         with self.assertRaisesRegex(ValueError, "Erstes Ladedatum ist je Fallschlüssel nicht eindeutig"):
             load_anomaly_raw_records("2025-07-14", 2025, "01a", 1, 100)
+        periods = [("2025-06-30", "2025-07-07"), ("2025-07-14", "2025-07-21")]
+        self.assertEqual(load_forecast_actual_totals(periods, 2025, "01a"), {})
 
     def test_click_opens_table_and_preserves_highlight(self):
         self.write([self.row])

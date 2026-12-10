@@ -499,6 +499,17 @@ def register_callbacks(app):
         )
 
     @app.callback(
+        Output("forecast-values-grid", "rowData"),
+        Input("forecast-view", "value"),
+        Input("current-forecast-run-id", "data"),
+        prevent_initial_call=True,
+    )
+    def load_forecast_values_view(view, current_run_id):
+        if view != "values":
+            return no_update
+        return forecast_value_history_rows(load_forecast_value_history(), current_run_id)
+
+    @app.callback(
         Output("forecast-graphs-panel", "style"),
         Output("forecast-values-panel", "style"),
         Output("forecast-check-panel", "style"),
@@ -789,7 +800,6 @@ def register_callbacks(app):
         Output("current-forecast-run-id", "data", allow_duplicate=True),
         Output("current-forecast-note", "children"),
         Output("forecast-calculation-message", "children"),
-        Output("forecast-values-grid", "rowData"),
         Output("forecast-applied-scope", "data"),
         Output("forecast-days-graph", "figure"),
         Input("forecast-calculate-btn", "n_clicks"),
@@ -804,7 +814,7 @@ def register_callbacks(app):
     )
     def update_forecast_graph(n_clicks, form_id, tab, sachverhalt, year, stichtag, intervallniveau):
         unchanged = (no_update,) * 5
-        unchanged_values = (no_update,) * 3
+        unchanged_values = (no_update,) * 2
         if tab != "tab-anchor-forecast" or not n_clicks or not form_id:
             return (*unchanged, no_update, *unchanged_values)
 
@@ -838,7 +848,6 @@ def register_callbacks(app):
                     values = forecast_values_data(dataset, result, target.isoformat(), year, sachverhalt, run.created_at)
                     load_check = prepare_next_load_check(run, dataset, result)
                     history = save_forecast_run(run, values, load_check=load_check)
-                    saved_history = load_forecast_value_history()
                 rows, _ = forecast_detail_grid_data(history, run.run_id)
             except Exception:
                 logging.exception("Forecast calculation or persistence failed")
@@ -851,7 +860,6 @@ def register_callbacks(app):
                 run.run_id,
                 CURRENT_RUN_MESSAGE,
                 "",
-                forecast_value_history_rows(saved_history, run.run_id),
                 scope,
                 days_figure,
             )

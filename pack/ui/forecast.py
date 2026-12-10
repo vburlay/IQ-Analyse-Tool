@@ -9,7 +9,7 @@ import plotly.graph_objects as go
 from dash import html, dcc
 
 from pack.data_access import load_forecast_actual_totals
-from pack.forecast_runs import ALL_ANCHOR_YEARS, load_forecast_runs, load_forecast_value_history
+from pack.forecast_runs import ALL_ANCHOR_YEARS, load_forecast_runs
 from pack.config import ANALYSIS_START_YEAR, RAW_BESTAND_DISPLAY_COLUMNS
 from pack.ui.styles import *
 from pack.ui.forecast_checks import forecast_check_panel
@@ -459,7 +459,7 @@ def forecast_evidence_grid():
     return raw_grid
 
 
-def forecast_values_panel(saved_history):
+def forecast_values_panel(saved_history=()):
     identity_columns = [
         {"headerName": label, "field": field, "minWidth": width, "headerClass": "header-datenstand",
          **({"comparator": {"function": "compareForecastDates"}} if field in ("week", "calculated") else {}),
@@ -541,7 +541,6 @@ def render_forecast_tab():
     )
     scope = {"year": default_year, "sv": default_sachverhalt, "stichtag": str(stichtag_default), "interval": 80}
     detail_rows, detail_cols = forecast_detail_grid_data(load_forecast_runs())
-    saved_values = load_forecast_value_history()
 
     page = html.Div(
         [
@@ -717,7 +716,7 @@ def render_forecast_tab():
             id="forecast-section-title", style={**SUBTITLE_STYLE, **SECTION_STYLE},
         ),
         html.Div(page.children[-3:], id="forecast-graphs-panel"),
-        forecast_values_panel(saved_values),
+        forecast_values_panel(),
         html.Div(
             forecast_check_panel(), id="forecast-check-panel",
             style={**SECTION_STYLE, "display": "none"},
