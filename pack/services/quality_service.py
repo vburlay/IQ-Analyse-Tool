@@ -339,10 +339,11 @@ def build_quality_report(source, year="all", sachverhalt="all", hana_controls=No
     checks[-1]["Status"] = "Nicht geprüft"
     if hana_controls is not None:
         row_count, day_sum = hana_controls
+        formatted_days = f"{day_sum:,.6f}".rstrip("0").rstrip(".").translate(str.maketrans(",.", ".,"))
         checks[-1]["Status"] = "Bestätigt"
         checks[-1]["Auswirkung"] = (
             "Beim Import mit SAP HANA abgeglichen. "
-            f"Importauswahl RSA / 4.15.1 mit {row_count} Zeilen und {day_sum:f} Lückentagen."
+            f"Importauswahl RSA / 4.15.1 mit {row_count} Zeilen und {formatted_days} Lückentagen."
         )
     return QualityReport(source.loc[selected], {k: v.loc[selected] for k, v in dates.items()},
                          checks, {k: v.loc[selected] for k, v in masks.items()}, affected.loc[selected], coverage)
