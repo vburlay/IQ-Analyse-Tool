@@ -273,7 +273,7 @@ class ForecastRunsTests(unittest.TestCase):
         self.assertIn("13.10.2025", selected[0].children)
         self.assertEqual(selected[1].children[0].children[1].children[2].children, "3")
 
-    def test_forecast_history_is_loaded_only_in_values_view(self):
+    def test_forecast_values_are_loaded_before_dso_comparison(self):
         run = self.make_run()
         snapshot = {"year": 2025, "sv": "000", "rows": [
             {"id": "ist-2025-10-06", "status": "Ist", "week": "06.10.2025",
@@ -283,6 +283,7 @@ class ForecastRunsTests(unittest.TestCase):
         app = Dash(__name__)
         register_callbacks(app)
         load_values = app.callback_map["forecast-values-grid.rowData"]["callback"].__wrapped__
+        compare = app.callback_map["forecast-values-grid.rowTransaction"]["callback"].__wrapped__
         with patch("pack.ui.forecast.load_forecast_actual_totals", return_value={
             ("2025-10-06", "2025-10-13"): (2, 10),
         }) as totals:
@@ -290,14 +291,18 @@ class ForecastRunsTests(unittest.TestCase):
             grid = next(component for component in page._traverse()
                         if getattr(component, "id", None) == "forecast-values-grid")
             self.assertEqual(grid.rowData, [])
-            self.assertIs(load_values("graphs", run.run_id), no_update)
-            self.assertIs(load_values("checks", run.run_id), no_update)
+            self.assertIs(load_values("graphs", run.run_id, 0), no_update)
+            self.assertIs(load_values("checks", run.run_id, 0), no_update)
             totals.assert_not_called()
 
-            rows = load_values("values", run.run_id)
-            totals.assert_called_once()
-            self.assertEqual(set(rows[0]["actual_differences"]), {"cases"})
+            rows = load_values("values", run.run_id, 0)
+            totals.assert_not_called()
             self.assertFalse(rows[0]["archived"])
+
+            transaction = compare(rows)
+            totals.assert_called_once()
+            self.assertEqual(transaction["update"][0]["id"], rows[0]["id"])
+            self.assertEqual(set(transaction["update"][0]["actual_differences"]), {"cases"})
 
     def test_forecast_views_keep_applied_results_when_filters_change(self):
         app = Dash(__name__)
@@ -308,7 +313,7 @@ class ForecastRunsTests(unittest.TestCase):
 
         with patch("pack.ui.callbacks.forecast_check_charts") as charts:
             for index, tab in enumerate(("graphs", "values", "checks")):
-                result = callback(tab, scope, [], None, [])
+                result = callback(tab, scope, None, [])
                 self.assertEqual([style["display"] == "block" for style in result[:3]],
                                  [other == index for other in range(3)])
                 self.assertIs(result[4], tab != "graphs")

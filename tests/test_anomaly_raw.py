@@ -15,7 +15,7 @@ from pack.data_access import (
 )
 from pack.services.quality_service import build_quality_report
 from pack.ui.callbacks import register_callbacks
-from pack.ui.forecast import forecast_value_history_rows
+from pack.ui.forecast import forecast_value_difference_updates, forecast_value_history_rows
 
 
 class AnomalyRawTests(unittest.TestCase):
@@ -95,11 +95,13 @@ class AnomalyRawTests(unittest.TestCase):
             {**week, "id": "forecast", "status": "Prognose"},
         ]}
         rows = forecast_value_history_rows([("run", datetime(2025, 7, 28), snapshot)])
-        self.assertEqual([set(row["actual_differences"]) for row in rows], [
-            {"days"}, {"cases"}, {"cases", "days"}, set(), set(), {"total_days"}, set(),
-        ])
-        self.assertIn("Δ -20", rows[0]["actual_differences"]["days"])
-        self.assertIn("Δ +1", rows[1]["actual_differences"]["cases"])
+        updates = forecast_value_difference_updates(rows)
+        self.assertEqual({row["id"]: set(row["actual_differences"]) for row in updates}, {
+            "run:week": {"days"}, "run:new-case": {"cases"},
+            "run:both-changed": {"cases", "days"}, "run:baseline": {"total_days"},
+        })
+        self.assertIn("Δ -20", updates[0]["actual_differences"]["days"])
+        self.assertIn("Δ +1", updates[1]["actual_differences"]["cases"])
 
     def test_ambiguous_latest_rows_are_rejected(self):
         self.write([self.row, {**self.row, "/BIC/YBWRVA": "different"}])

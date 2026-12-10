@@ -29,6 +29,7 @@ from pack.ui.forecast import (
     forecast_detail_grid_data,
     forecast_evidence_grid,
     forecast_values_data,
+    forecast_value_difference_updates,
     forecast_value_history_rows,
     CURRENT_RUN_MESSAGE,
     render_forecast_tab,
@@ -502,12 +503,23 @@ def register_callbacks(app):
         Output("forecast-values-grid", "rowData"),
         Input("forecast-view", "value"),
         Input("current-forecast-run-id", "data"),
+        Input("data-version-store", "data"),
         prevent_initial_call=True,
     )
-    def load_forecast_values_view(view, current_run_id):
+    def load_forecast_values_view(view, current_run_id, _data_version):
         if view != "values":
             return no_update
         return forecast_value_history_rows(load_forecast_value_history(), current_run_id)
+
+    @app.callback(
+        Output("forecast-values-grid", "rowTransaction"),
+        Input("forecast-values-grid", "rowData"),
+        prevent_initial_call=True,
+        running=[(Output("forecast-values-check-status", "hidden"), False, True)],
+    )
+    def compare_forecast_values(rows):
+        updates = forecast_value_difference_updates(rows or [])
+        return {"update": updates, "async": False} if updates else no_update
 
     @app.callback(
         Output("forecast-graphs-panel", "style"),
@@ -517,11 +529,10 @@ def register_callbacks(app):
         Output("forecast-section-title", "hidden"),
         Input("forecast-view", "value"),
         Input("forecast-applied-scope", "data"),
-        Input("forecast-values-grid", "rowData"),
         Input("forecast-check-week", "value"),
         Input("forecast-check-week-dates", "data"),
     )
-    def show_forecast_view(view, applied, _rows, index, dates):
+    def show_forecast_view(view, applied, index, dates):
         week = dates[index] if dates and index is not None and 0 <= index < len(dates) else None
         charts = forecast_check_charts(applied, week) if applied and view == "checks" else no_update
         return (

@@ -402,31 +402,11 @@ def _forecast_value_differences(row, totals):
 
 def forecast_value_history_rows(history, current_run_id=None):
     rows = []
-    periods_by_cohort = defaultdict(set)
-    for _, _, snapshot in history:
-        cohort = (str(snapshot["year"]), snapshot["sv"], snapshot.get("exclude_followup_reasons", False))
-        for row in snapshot["rows"]:
-            if row["status"] == "Ist" and "start" in row and "end" in row:
-                periods_by_cohort[cohort].add((row["start"], row["end"]))
-
-    actual_by_cohort = {}
-    for (year, sachverhalt, exclude_reasons), periods in periods_by_cohort.items():
-        try:
-            actual_by_cohort[year, sachverhalt, exclude_reasons] = load_forecast_actual_totals(
-                periods, year, sachverhalt, exclude_followup_reasons=exclude_reasons,
-            )
-        except (duckdb.Error, ValueError, KeyError):
-            logging.exception("Bestand DSO totals could not be calculated for %s / %s", year, sachverhalt)
-
     for run_id, created_at, snapshot in history:
         year = snapshot["year"]
         sachverhalt = snapshot["sv"]
         exclude_reasons = snapshot.get("exclude_followup_reasons", False)
-        actual = actual_by_cohort.get((str(year), sachverhalt, exclude_reasons), {})
         for row in snapshot["rows"]:
-            differences = {}
-            if row["status"] == "Ist" and "start" in row and "end" in row:
-                differences = _forecast_value_differences(row, actual.get((row["start"], row["end"])))
             rows.append({
                 **row,
                 "week_label": forecast_table_week_label(row.get("week")),
@@ -437,9 +417,31 @@ def forecast_value_history_rows(history, current_run_id=None):
                 "archived": run_id != current_run_id,
                 "origin": "Aktuell" if run_id == current_run_id else "Historie",
                 "exclude_followup_reasons": exclude_reasons,
-                "actual_differences": differences,
             })
     return rows
+
+
+def forecast_value_difference_updates(rows):
+    by_cohort = defaultdict(list)
+    for row in rows:
+        if row["status"] == "Ist" and "start" in row and "end" in row:
+            by_cohort[row["year"], row["sv"], row["exclude_followup_reasons"]].append(row)
+
+    updates = []
+    for (year, sachverhalt, exclude_reasons), cohort_rows in by_cohort.items():
+        periods = {(row["start"], row["end"]) for row in cohort_rows}
+        try:
+            actual = load_forecast_actual_totals(
+                periods, year, sachverhalt, exclude_followup_reasons=exclude_reasons,
+            )
+        except (duckdb.Error, ValueError, KeyError):
+            logging.exception("Bestand DSO totals could not be calculated for %s / %s", year, sachverhalt)
+            continue
+        for row in cohort_rows:
+            differences = _forecast_value_differences(row, actual.get((row["start"], row["end"])))
+            if differences:
+                updates.append({**row, "actual_differences": differences})
+    return updates
 
 
 def forecast_evidence_grid():
@@ -507,6 +509,10 @@ def forecast_values_panel(saved_history=()):
         html.P(
             "Nach Berechnungszeitpunkt und Woche sortiert. Werte werden auf ganze Fälle und Tage gerundet angezeigt.",
             style={"fontSize": "13px", "color": TEXT_MUTED, "margin": "0 0 10px"},
+        ),
+        html.Div(
+            "Abweichungen werden mit dem Bestand DSO abgeglichen …",
+            id="forecast-values-check-status", role="status", hidden=True,
         ),
         html.Div(values_grid, style=CHART_CARD_STYLE),
         dcc.Store(id="forecast-values-selection"),
