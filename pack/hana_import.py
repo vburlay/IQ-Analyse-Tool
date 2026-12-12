@@ -162,6 +162,7 @@ def _replace_raw_data(data: pd.DataFrame, *, sap_refresh=False) -> None:
                 )
                 connection.execute(f"INSERT INTO {HANA_CONTROL_TABLE} VALUES (?, ?)", controls)
             connection.execute(SCHEMA)
+            connection.execute("DELETE FROM forecast_value_comparisons")
             _preserve_ipl_snapshots(connection, update_latest=sap_refresh)
             if sap_refresh:
                 record_next_load_actuals(connection)

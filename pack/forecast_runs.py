@@ -52,6 +52,10 @@ CREATE TABLE IF NOT EXISTS forecast_run_values (
     run_id VARCHAR PRIMARY KEY,
     values_snapshot JSON NOT NULL
 );
+CREATE TABLE IF NOT EXISTS forecast_value_comparisons (
+    run_id VARCHAR PRIMARY KEY,
+    differences JSON NOT NULL
+);
 """
 
 # The existing all-years option has no calendar year.
@@ -211,6 +215,21 @@ def load_forecast_value_history(run_ids=None):
     return [(run_id, created_at, json.loads(snapshot)) for run_id, created_at, snapshot in rows]
 
 
+def load_forecast_value_comparisons():
+    with database_connection(read_only=True) as connection:
+        rows = connection.execute("SELECT run_id, differences FROM forecast_value_comparisons").fetchall()
+    return {run_id: json.loads(differences) for run_id, differences in rows}
+
+
+def save_forecast_value_comparisons(comparisons):
+    if comparisons:
+        with database_connection() as connection:
+            connection.execute("""
+                INSERT OR REPLACE INTO forecast_value_comparisons
+                SELECT UNNEST(?), UNNEST(?)::JSON
+            """, [list(comparisons), [json.dumps(value) for value in comparisons.values()]])
+
+
 def load_forecast_values(run_id):
     with database_connection(read_only=True) as connection:
         snapshot = connection.execute(
@@ -232,5 +251,6 @@ def clear_forecast_runs(connection=None):
         return
     connection.execute(SCHEMA)
     connection.execute("DELETE FROM forecast_load_checks")
+    connection.execute("DELETE FROM forecast_value_comparisons")
     connection.execute("DELETE FROM forecast_run_values")
     connection.execute("DELETE FROM forecast_runs")

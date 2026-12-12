@@ -15,7 +15,8 @@ from pack.data_access import (
 )
 from pack.services.quality_service import build_quality_report
 from pack.ui.callbacks import register_callbacks
-from pack.ui.forecast import forecast_value_difference_updates, forecast_value_history_rows
+from pack.forecast_runs import ensure_forecast_runs_table, load_forecast_value_comparisons
+from pack.services.forecast_comparison_service import refresh_forecast_value_comparisons
 
 
 class AnomalyRawTests(unittest.TestCase):
@@ -94,14 +95,17 @@ class AnomalyRawTests(unittest.TestCase):
             {**week, "id": "baseline", "start": None, "total_cases": 1},
             {**week, "id": "forecast", "status": "Prognose"},
         ]}
-        rows = forecast_value_history_rows([("run", datetime(2025, 7, 28), snapshot)])
-        updates = forecast_value_difference_updates(rows)
-        self.assertEqual({row["id"]: set(row["actual_differences"]) for row in updates}, {
-            "run:week": {"days"}, "run:new-case": {"cases"},
-            "run:both-changed": {"cases", "days"}, "run:baseline": {"total_days"},
+        ensure_forecast_runs_table()
+        history = [("run", datetime(2025, 7, 28), snapshot)]
+        with patch("pack.services.forecast_comparison_service.load_forecast_value_history", return_value=history):
+            self.assertTrue(refresh_forecast_value_comparisons())
+        updates = load_forecast_value_comparisons()["run"]
+        self.assertEqual({row_id: set(fields) for row_id, fields in updates.items()}, {
+            "week": {"days"}, "new-case": {"cases"},
+            "both-changed": {"cases", "days"}, "baseline": {"total_days"},
         })
-        self.assertIn("Δ -20", updates[0]["actual_differences"]["days"])
-        self.assertIn("Δ +1", updates[1]["actual_differences"]["cases"])
+        self.assertIn("Δ -20", updates["week"]["days"])
+        self.assertIn("Δ +1", updates["new-case"]["cases"])
 
     def test_ambiguous_latest_rows_are_rejected(self):
         self.write([self.row, {**self.row, "/BIC/YBWRVA": "different"}])

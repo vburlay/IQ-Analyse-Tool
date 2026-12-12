@@ -17,11 +17,14 @@ from pack.forecast_runs import (
     clear_forecast_runs,
     ensure_forecast_runs_table,
     load_forecast_runs,
+    load_forecast_value_comparisons,
     load_forecast_value_history,
     load_forecast_values,
     load_latest_forecast_run,
     save_forecast_run,
+    save_forecast_value_comparisons,
 )
+from pack.ui.refresh import run_hana_refresh
 from pack.hana_import import HanaImportError, clear_local_database, ensure_local_database, refresh_from_hana
 from pack.services.forecast_check_service import load_forecast_checks, prepare_next_load_check
 from pack.ui.forecast_checks import _difference, _history_chart, forecast_check_charts, forecast_check_weeks
@@ -220,13 +223,17 @@ class ForecastRunsTests(unittest.TestCase):
         frame["/BIC/YBWRIQBPS"] = ""
         frame["/BIC/YBWRBPF"] = None
         frame.attrs["hana_controls"] = (1, Decimal("10"))
+        save_forecast_value_comparisons({run.run_id: {"old": {"days": "old"}}})
         with patch("pack.hana_import._load_hana_frame", return_value=frame):
             self.assertEqual(refresh_from_hana("test", "test"), 1)
+        self.assertEqual(load_forecast_value_comparisons(), {})
+        save_forecast_value_comparisons({run.run_id: {}})
         mismatch = frame.copy()
         mismatch.attrs["hana_controls"] = (1, Decimal("11"))
         with patch("pack.hana_import._load_hana_frame", return_value=mismatch):
             with self.assertRaisesRegex(HanaImportError, "SAP-HANA-Abgleich fehlgeschlagen"):
                 refresh_from_hana("test", "test")
+        self.assertEqual(load_forecast_value_comparisons(), {run.run_id: {}})
         report = load_quality_report()
         hana_check = next(check for check in report.checks if check["id"] == "hana_reconciliation")
         self.assertEqual(hana_check["Status"], "Bestätigt")
@@ -273,7 +280,7 @@ class ForecastRunsTests(unittest.TestCase):
         self.assertIn("13.10.2025", selected[0].children)
         self.assertEqual(selected[1].children[0].children[1].children[2].children, "3")
 
-    def test_forecast_values_are_loaded_before_dso_comparison(self):
+    def test_forecast_values_reuse_comparisons_after_sap_refresh(self):
         run = self.make_run()
         snapshot = {"year": 2025, "sv": "000", "rows": [
             {"id": "ist-2025-10-06", "status": "Ist", "week": "06.10.2025",
@@ -282,27 +289,31 @@ class ForecastRunsTests(unittest.TestCase):
         save_forecast_run(run, snapshot)
         app = Dash(__name__)
         register_callbacks(app)
-        load_values = app.callback_map["forecast-values-grid.rowData"]["callback"].__wrapped__
-        compare = app.callback_map["forecast-values-grid.rowTransaction"]["callback"].__wrapped__
-        with patch("pack.ui.forecast.load_forecast_actual_totals", return_value={
-            ("2025-10-06", "2025-10-13"): (2, 10),
-        }) as totals:
-            page = render_forecast_tab()
-            grid = next(component for component in page._traverse()
-                        if getattr(component, "id", None) == "forecast-values-grid")
-            self.assertEqual(grid.rowData, [])
-            self.assertIs(load_values("graphs", run.run_id, 0), no_update)
-            self.assertIs(load_values("checks", run.run_id, 0), no_update)
+        load_values = next(
+            entry["callback"].__wrapped__ for key, entry in app.callback_map.items()
+            if "forecast-values-grid.rowData" in key
+        )
+
+        with (
+            patch("pack.ui.refresh.refresh_from_hana", return_value=2),
+            patch("pack.ui.refresh.set_refresh_state") as refresh_state,
+            patch("pack.services.forecast_comparison_service.load_forecast_actual_totals", return_value={
+                ("2025-10-06", "2025-10-13"): (2, 10),
+            }) as totals,
+        ):
+            self.assertIs(load_values("graphs", run.run_id, 0)[0], no_update)
+            rows, message = load_values("values", run.run_id, 0)
+            self.assertTrue(message)
+            self.assertEqual(rows[0]["actual_differences"], {})
             totals.assert_not_called()
 
-            rows = load_values("values", run.run_id, 0)
-            totals.assert_not_called()
-            self.assertFalse(rows[0]["archived"])
-
-            transaction = compare(rows)
+            run_hana_refresh("test", "test")
+            self.assertTrue(refresh_state.call_args.kwargs["success"])
+            for current_run_id in (run.run_id, None):
+                rows, message = load_values("values", current_run_id, 1)
+                self.assertEqual(message, "")
+                self.assertEqual(set(rows[0]["actual_differences"]), {"cases"})
             totals.assert_called_once()
-            self.assertEqual(transaction["update"][0]["id"], rows[0]["id"])
-            self.assertEqual(set(transaction["update"][0]["actual_differences"]), {"cases"})
 
     def test_forecast_views_keep_applied_results_when_filters_change(self):
         app = Dash(__name__)
@@ -366,6 +377,7 @@ class ForecastRunsTests(unittest.TestCase):
             self.assertEqual(second[2][0]["run_id"], second[3])
             self.assertTrue(second[2][0]["is_current"])
             self.assertEqual(second[4], CURRENT_RUN_MESSAGE)
+            self.assertEqual(load_forecast_value_comparisons(), {first[3]: {}, second[3]: {}})
             with patch("pack.ui.callbacks.save_forecast_run", side_effect=RuntimeError("write failed")):
                 with self.assertLogs(level="ERROR"):
                     failed = calculate(3, *args)

@@ -9,7 +9,10 @@ import threading
 from collections import OrderedDict
 from datetime import date
 
-from pack.forecast_runs import ForecastRun, load_forecast_value_history, save_forecast_run
+from pack.forecast_runs import (
+    ForecastRun, load_forecast_value_comparisons, load_forecast_value_history, save_forecast_run,
+)
+from pack.services.forecast_comparison_service import refresh_forecast_value_comparisons
 from pack.config import ANALYSIS_START_YEAR, MSD_COLUMN, RAW_BESTAND_COLUMNS
 
 from dash import ALL, Input, Output, State, ctx, html, no_update
@@ -29,7 +32,6 @@ from pack.ui.forecast import (
     forecast_detail_grid_data,
     forecast_evidence_grid,
     forecast_values_data,
-    forecast_value_difference_updates,
     forecast_value_history_rows,
     CURRENT_RUN_MESSAGE,
     render_forecast_tab,
@@ -338,7 +340,7 @@ def register_callbacks(app):
     def poll_refresh_status(_n_intervals, current_version, active_tab):
         state = get_refresh_state()
         if state["running"]:
-            message = "Verbindung mit SAP HANA wird hergestellt …"
+            message = state["message"] or "Verbindung mit SAP HANA wird hergestellt …"
             return False, current_version, message if active_tab == "tab-monitoring" else no_update
         if state["success"] is True:
             message = html.Span(
@@ -501,6 +503,7 @@ def register_callbacks(app):
 
     @app.callback(
         Output("forecast-values-grid", "rowData"),
+        Output("forecast-values-check-status", "children"),
         Input("forecast-view", "value"),
         Input("current-forecast-run-id", "data"),
         Input("data-version-store", "data"),
@@ -508,18 +511,18 @@ def register_callbacks(app):
     )
     def load_forecast_values_view(view, current_run_id, _data_version):
         if view != "values":
-            return no_update
-        return forecast_value_history_rows(load_forecast_value_history(), current_run_id)
-
-    @app.callback(
-        Output("forecast-values-grid", "rowTransaction"),
-        Input("forecast-values-grid", "rowData"),
-        prevent_initial_call=True,
-        running=[(Output("forecast-values-check-status", "hidden"), False, True)],
-    )
-    def compare_forecast_values(rows):
-        updates = forecast_value_difference_updates(rows or [])
-        return {"update": updates, "async": False} if updates else no_update
+            return no_update, no_update
+        with DATABASE_LOCK:
+            history = load_forecast_value_history()
+            comparisons = load_forecast_value_comparisons()
+        missing = any(
+            run_id not in comparisons and any(
+                row["status"] == "Ist" and "start" in row and "end" in row for row in snapshot["rows"]
+            )
+            for run_id, _, snapshot in history
+        )
+        message = "Für einige Berechnungen liegt kein gespeicherter Abgleich mit dem Bestand DSO vor." if missing else ""
+        return forecast_value_history_rows(history, current_run_id, comparisons=comparisons), message
 
     @app.callback(
         Output("forecast-graphs-panel", "style"),
@@ -859,6 +862,10 @@ def register_callbacks(app):
                     values = forecast_values_data(dataset, result, target.isoformat(), year, sachverhalt, run.created_at)
                     load_check = prepare_next_load_check(run, dataset, result)
                     history = save_forecast_run(run, values, load_check=load_check)
+                    try:
+                        refresh_forecast_value_comparisons([run.run_id])
+                    except Exception:
+                        logging.exception("Could not save Bestand DSO comparison for forecast %s", run.run_id)
                 rows, _ = forecast_detail_grid_data(history, run.run_id)
             except Exception:
                 logging.exception("Forecast calculation or persistence failed")

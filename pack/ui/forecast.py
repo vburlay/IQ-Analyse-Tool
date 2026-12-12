@@ -1,14 +1,10 @@
-import logging
-from collections import defaultdict
 from typing import Optional
 from uuid import uuid4
 
-import duckdb
 import pandas as pd
 import plotly.graph_objects as go
 from dash import html, dcc
 
-from pack.data_access import load_forecast_actual_totals
 from pack.forecast_runs import ALL_ANCHOR_YEARS, load_forecast_runs
 from pack.config import ANALYSIS_START_YEAR, RAW_BESTAND_DISPLAY_COLUMNS
 from pack.ui.styles import *
@@ -380,27 +376,8 @@ def forecast_values_data(dataset, result, target, year, sachverhalt, calculated_
     return context
 
 
-def _forecast_value_differences(row, totals):
-    if totals is None:
-        return {}
-    fields = ("total_cases", "total_days") if row["start"] is None else ("cases", "days")
-
-    def format_value(value, *, signed=False):
-        pattern = "+,.3f" if signed else ",.3f"
-        return format(value, pattern).rstrip("0").rstrip(".").translate(str.maketrans(",.", ".,"))
-
-    differences = {}
-    for field, current in zip(fields, totals):
-        saved = row.get(field)
-        if pd.notna(saved) and pd.notna(current) and abs(current - saved) > 0.001:
-            differences[field] = (
-                f"Gespeichert: {format_value(saved)} · Aktuell: {format_value(current)}"
-                f" · Δ {format_value(current - saved, signed=True)}"
-            )
-    return differences
-
-
-def forecast_value_history_rows(history, current_run_id=None):
+def forecast_value_history_rows(history, current_run_id=None, *, comparisons=None):
+    comparisons = comparisons or {}
     rows = []
     for run_id, created_at, snapshot in history:
         year = snapshot["year"]
@@ -417,31 +394,9 @@ def forecast_value_history_rows(history, current_run_id=None):
                 "archived": run_id != current_run_id,
                 "origin": "Aktuell" if run_id == current_run_id else "Historie",
                 "exclude_followup_reasons": exclude_reasons,
+                "actual_differences": comparisons.get(run_id, {}).get(row["id"], {}),
             })
     return rows
-
-
-def forecast_value_difference_updates(rows):
-    by_cohort = defaultdict(list)
-    for row in rows:
-        if row["status"] == "Ist" and "start" in row and "end" in row:
-            by_cohort[row["year"], row["sv"], row["exclude_followup_reasons"]].append(row)
-
-    updates = []
-    for (year, sachverhalt, exclude_reasons), cohort_rows in by_cohort.items():
-        periods = {(row["start"], row["end"]) for row in cohort_rows}
-        try:
-            actual = load_forecast_actual_totals(
-                periods, year, sachverhalt, exclude_followup_reasons=exclude_reasons,
-            )
-        except (duckdb.Error, ValueError, KeyError):
-            logging.exception("Bestand DSO totals could not be calculated for %s / %s", year, sachverhalt)
-            continue
-        for row in cohort_rows:
-            differences = _forecast_value_differences(row, actual.get((row["start"], row["end"])))
-            if differences:
-                updates.append({**row, "actual_differences": differences})
-    return updates
 
 
 def forecast_evidence_grid():
@@ -512,9 +467,7 @@ def forecast_values_panel(saved_history=()):
             style=note_style,
         ),
         html.P(
-            "Abweichungen werden mit dem Bestand DSO abgeglichen …",
-            id="forecast-values-check-status", role="status", hidden=True,
-            style={**note_style, "color": "#a13636"},
+            id="forecast-values-check-status", role="status", style=note_style,
         ),
         html.Div(values_grid, style=CHART_CARD_STYLE),
         dcc.Store(id="forecast-values-selection"),
