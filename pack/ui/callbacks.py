@@ -172,7 +172,7 @@ def register_callbacks(app):
             for c in sorted(column_state or [], key=lambda c: c.get("sortIndex") or 0)
             if c.get("sort") in ("asc", "desc")
         ]
-        if "quality-evidence.columnState" in ctx.triggered_prop_ids and "quality-evidence.filterModel" not in ctx.triggered_prop_ids and sort_model == (previous_sort or []):
+        if set(ctx.triggered_prop_ids) == {"quality-evidence.columnState"} and sort_model == (previous_sort or []):
             return (no_update,) * 8
         try:
             report = load_quality_report(year, sv)
@@ -209,9 +209,10 @@ def register_callbacks(app):
         State("active-tab-store", "data"),
         prevent_initial_call=True,
     )
-    def switch_tab(n_clicks_list, current_tab):
+    def switch_tab(_n_clicks_list, current_tab):
         triggered_id = ctx.triggered_id
-        return triggered_id["index"] if triggered_id else current_tab
+        tab = triggered_id["index"] if triggered_id else None
+        return tab if tab and tab != current_tab else no_update
 
     @app.callback(
         Output("sidebar-collapsed-store", "data"),
@@ -270,14 +271,13 @@ def register_callbacks(app):
         Input("monitoring-date-basis", "value", allow_optional=True),
         Input("monitoring-year-filter", "value", allow_optional=True),
     )
-    def update_section_title(tab, n_intervals, _data_version, date_basis, selected_year):
+    def update_section_title(tab, _n_intervals, _data_version, date_basis, selected_year):
         heading_class = "app-section-heading app-section-title--monitoring"
         if tab == "tab-monitoring":
             state = get_refresh_state()
             date_basis = date_basis or "elad"
             if state["running"]:
-                icon = "⏳" if (n_intervals or 0) % 2 == 0 else "⌛"
-                stand = f"{icon} Daten werden aktualisiert ..."
+                stand = "⏳ Daten werden aktualisiert …"
             else:
                 stand = get_monitoring_stand_text(
                     state["last_stand"] if date_basis == "elad" else None,
@@ -317,7 +317,7 @@ def register_callbacks(app):
                 args=(username, password),
                 daemon=True,
             )
-            set_refresh_state(running=True)
+            set_refresh_state(running=True, message=None)
             try:
                 worker.start()
             except RuntimeError:
@@ -341,7 +341,7 @@ def register_callbacks(app):
         state = get_refresh_state()
         if state["running"]:
             message = state["message"] or "Verbindung mit SAP HANA wird hergestellt …"
-            return False, current_version, message if active_tab == "tab-monitoring" else no_update
+            return no_update, no_update, message if active_tab == "tab-monitoring" else no_update
         if state["success"] is True:
             message = html.Span(
                 [
@@ -352,7 +352,7 @@ def register_callbacks(app):
             )
             return True, (current_version or 0) + 1, message if active_tab == "tab-monitoring" else no_update
         message = state["message"] or "Lokale Daten bleiben unverändert."
-        return True, current_version, message if active_tab == "tab-monitoring" else no_update
+        return True, no_update, message if active_tab == "tab-monitoring" else no_update
 
     @app.callback(
         Output("confirm-clear-local-data", "displayed"),
@@ -504,14 +504,17 @@ def register_callbacks(app):
     @app.callback(
         Output("forecast-values-grid", "rowData"),
         Output("forecast-values-check-status", "children"),
+        Output("forecast-values-loaded-version", "data"),
         Input("forecast-view", "value"),
         Input("current-forecast-run-id", "data"),
         Input("data-version-store", "data"),
+        State("forecast-values-loaded-version", "data"),
         prevent_initial_call=True,
     )
-    def load_forecast_values_view(view, current_run_id, _data_version):
-        if view != "values":
-            return no_update, no_update
+    def load_forecast_values_view(view, current_run_id, data_version, loaded_version):
+        version = [data_version, current_run_id]
+        if view != "values" or version == loaded_version:
+            return no_update, no_update, no_update
         with DATABASE_LOCK:
             history = load_forecast_value_history()
             comparisons = load_forecast_value_comparisons()
@@ -522,29 +525,35 @@ def register_callbacks(app):
             for run_id, _, snapshot in history
         )
         message = "Für einige Berechnungen liegt kein gespeicherter Abgleich mit dem Bestand DSO vor." if missing else ""
-        return forecast_value_history_rows(history, current_run_id, comparisons=comparisons), message
+        return forecast_value_history_rows(history, current_run_id, comparisons=comparisons), message, version
 
     @app.callback(
         Output("forecast-graphs-panel", "style"),
         Output("forecast-values-panel", "style"),
         Output("forecast-check-panel", "style"),
-        Output("forecast-check-charts", "children"),
         Output("forecast-section-title", "hidden"),
         Input("forecast-view", "value"),
-        Input("forecast-applied-scope", "data"),
-        Input("forecast-check-week", "value"),
-        Input("forecast-check-week-dates", "data"),
     )
-    def show_forecast_view(view, applied, index, dates):
-        week = dates[index] if dates and index is not None and 0 <= index < len(dates) else None
-        charts = forecast_check_charts(applied, week) if applied and view == "checks" else no_update
+    def show_forecast_view(view):
         return (
             {"display": "block" if view == "graphs" else "none"},
             {**SECTION_STYLE, "display": "block" if view == "values" else "none"},
             {**SECTION_STYLE, "display": "block" if view == "checks" else "none"},
-            charts,
             view != "graphs",
         )
+
+    @app.callback(
+        Output("forecast-check-charts", "children"),
+        Input("forecast-check-week", "value"),
+        Input("forecast-check-week-dates", "data"),
+        State("forecast-view", "value"),
+        State("forecast-applied-scope", "data"),
+    )
+    def update_forecast_check_charts(index, dates, view, applied):
+        if not applied or view != "checks":
+            return no_update
+        week = dates[index] if dates and index is not None and 0 <= index < len(dates) else None
+        return forecast_check_charts(applied, week)
 
     @app.callback(
         Output("forecast-check-week-dates", "data"),
@@ -555,9 +564,9 @@ def register_callbacks(app):
         Output("forecast-check-week-picker", "hidden"),
         Input("forecast-view", "value"),
         Input("forecast-applied-scope", "data"),
-        Input("forecast-values-grid", "rowData"),
+        Input("data-version-store", "data"),
     )
-    def update_forecast_check_weeks(view, applied, _rows):
+    def update_forecast_check_weeks(view, applied, _data_version):
         if not applied or view != "checks":
             return (no_update,) * 6
         options, default_week, summary, hidden = forecast_check_weeks(applied)
@@ -595,10 +604,10 @@ def register_callbacks(app):
         Output("forecast-check-units", "hidden"),
         Input("forecast-view", "value"),
         Input("forecast-applied-scope", "data"),
-        Input("forecast-values-grid", "rowData"),
+        Input("data-version-store", "data"),
         Input("forecast-check-unit", "value"),
     )
-    def update_forecast_check_history(view, applied, _rows, unit):
+    def update_forecast_check_history(view, applied, _data_version, unit):
         return forecast_check_history(applied, unit) if applied and view == "checks" else (no_update, no_update)
 
     @app.callback(
@@ -617,9 +626,10 @@ def register_callbacks(app):
         Output("forecast-values-selection", "data"),
         Input("forecast-values-grid", "cellClicked"),
         Input("forecast-values-grid", "rowData"),
+        State("forecast-values-selection", "data"),
         prevent_initial_call=True,
     )
-    def show_forecast_evidence(click, rows):
+    def show_forecast_evidence(click, rows, selection):
         empty = (False, True, None, None)
         if "forecast-values-grid.cellClicked" not in ctx.triggered_prop_ids:
             return empty
@@ -630,6 +640,8 @@ def register_callbacks(app):
         ), None)
         if row is None:
             return empty
+        if selection and selection["row"]["id"] == selected_id and "forecast-values-grid.rowData" not in ctx.triggered_prop_ids:
+            return True, no_update, no_update, no_update
         return (
             True, False, html.Div(forecast_evidence_grid(), key=row["id"]),
             {"year": row["year"], "sv": row["sv"], "row": row},

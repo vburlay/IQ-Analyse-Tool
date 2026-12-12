@@ -301,8 +301,8 @@ class ForecastRunsTests(unittest.TestCase):
                 ("2025-10-06", "2025-10-13"): (2, 10),
             }) as totals,
         ):
-            self.assertIs(load_values("graphs", run.run_id, 0)[0], no_update)
-            rows, message = load_values("values", run.run_id, 0)
+            self.assertIs(load_values("graphs", run.run_id, 0, None)[0], no_update)
+            rows, message, version = load_values("values", run.run_id, 0, None)
             self.assertTrue(message)
             self.assertEqual(rows[0]["actual_differences"], {})
             totals.assert_not_called()
@@ -310,9 +310,12 @@ class ForecastRunsTests(unittest.TestCase):
             run_hana_refresh("test", "test")
             self.assertTrue(refresh_state.call_args.kwargs["success"])
             for current_run_id in (run.run_id, None):
-                rows, message = load_values("values", current_run_id, 1)
+                rows, message, version = load_values("values", current_run_id, 1, version)
                 self.assertEqual(message, "")
                 self.assertEqual(set(rows[0]["actual_differences"]), {"cases"})
+                with patch("pack.ui.callbacks.load_forecast_value_history") as read_history:
+                    self.assertEqual(load_values("values", current_run_id, 1, version), (no_update,) * 3)
+                    read_history.assert_not_called()
             totals.assert_called_once()
 
     def test_forecast_views_keep_applied_results_when_filters_change(self):
@@ -322,13 +325,17 @@ class ForecastRunsTests(unittest.TestCase):
                         if "forecast-check-panel.style" in key)
         scope = {"year": 2025, "sv": "000", "stichtag": self.target.isoformat(), "interval": 90}
 
+        chart_callback = app.callback_map["forecast-check-charts.children"]["callback"].__wrapped__
         with patch("pack.ui.callbacks.forecast_check_charts") as charts:
             for index, tab in enumerate(("graphs", "values", "checks")):
-                result = callback(tab, scope, None, [])
+                result = callback(tab)
                 self.assertEqual([style["display"] == "block" for style in result[:3]],
                                  [other == index for other in range(3)])
-                self.assertIs(result[4], tab != "graphs")
-            charts.assert_called_once_with(scope, None)
+                self.assertIs(result[3], tab != "graphs")
+            charts.assert_not_called()
+            self.assertIs(chart_callback(0, ["2025-10-06"], "graphs", scope), no_update)
+            chart_callback(0, ["2025-10-06"], "checks", scope)
+            charts.assert_called_once_with(scope, "2025-10-06")
 
     def test_filter_change_previews_shared_scope_without_saving_forecast(self):
         app = Dash(__name__)

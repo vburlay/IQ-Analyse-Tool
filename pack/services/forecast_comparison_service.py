@@ -42,6 +42,7 @@ def refresh_forecast_value_comparisons(run_ids=None):
                 if row["status"] == "Ist" and "start" in row and "end" in row:
                     by_cohort[cohort].append((run_id, row))
 
+        complete = True
         for (year, sachverhalt, exclude_reasons), cohort_rows in by_cohort.items():
             periods = {(row["start"], row["end"]) for _, row in cohort_rows}
             try:
@@ -49,6 +50,7 @@ def refresh_forecast_value_comparisons(run_ids=None):
                     periods, year, sachverhalt, exclude_followup_reasons=exclude_reasons,
                 )
             except (duckdb.Error, ValueError, KeyError):
+                complete = False
                 logging.exception("Bestand DSO comparison failed for %s / %s", year, sachverhalt)
                 for run_id, _ in cohort_rows:
                     comparisons.pop(run_id, None)
@@ -59,4 +61,4 @@ def refresh_forecast_value_comparisons(run_ids=None):
                     comparisons[run_id][row["id"]] = differences
 
         save_forecast_value_comparisons(comparisons)
-        return all(run_id in comparisons for cohort in by_cohort.values() for run_id, _ in cohort)
+        return complete

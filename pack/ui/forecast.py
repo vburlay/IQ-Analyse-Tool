@@ -471,6 +471,7 @@ def forecast_values_panel(saved_history=()):
         ),
         html.Div(values_grid, style=CHART_CARD_STYLE),
         dcc.Store(id="forecast-values-selection"),
+        dcc.Store(id="forecast-values-loaded-version"),
         html.Details([
             html.Summary("Bestand DSO"),
             html.Div([
