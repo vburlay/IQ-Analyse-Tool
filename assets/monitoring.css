@@ -808,7 +808,7 @@
     position: fixed;
     inset: 0;
     z-index: 1250;
-    width: calc(100vw - 24px);
+    width: min(840px, calc(100vw - 24px));
     max-height: calc(100vh - 40px);
     padding: clamp(12px, 1.15vw, 22px);
     box-sizing: border-box;
@@ -818,6 +818,10 @@
     box-shadow: 0 0 0 100vmax #20344280;
     background: white;
     color: #233b48;
+}
+
+.ipl-compare-dialog[open]:has(#ipl-compare-summary > *) {
+    width: min(1320px, calc(100vw - 24px));
 }
 
 .ipl-compare-heading {
