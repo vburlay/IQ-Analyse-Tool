@@ -1,0 +1,80 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import pandas as pd
+from dash import Dash
+
+from pack.config import RAW_BESTAND_COLUMNS, TABLE_IPL_HISTORY
+from pack.data_access import database_connection
+from pack.services.ipl_comparison_service import (
+    list_ipl_dates, load_ipl_case_records, load_ipl_comparison_page, summarize_ipl_comparison,
+)
+from pack.ui.ipl_comparison import register_ipl_comparison_callbacks
+
+
+class IplComparisonTests(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch("pack.data_access.DB_PATH", str(Path(directory) / "test.db")))
+        self.older, self.newer = "2026-11-16", "2026-11-23"
+        rows = []
+
+        def add(key, ipl, days, *, elad="2026-11-02", sv="000", duplicate=False):
+            row = dict.fromkeys(RAW_BESTAND_COLUMNS)
+            row.update({
+                "/B99/S_BWPKKD": key, "/BIC/YBWRIPL": ipl.replace("-", ""), "/BIC/YBWRELAD": elad,
+                "/BIC/YBWRAVON": "2025-01-01", "/BIC/YBWRABIS": "2026-12-31",
+                "/BIC/YBWRFTAGE": str(days), "/BIC/YBWRSV": sv,
+            })
+            rows.extend([row, row] if duplicate else [row])
+
+        add("increase", self.older, 10)
+        add("increase", self.newer, 30, duplicate=True)
+        add("old", self.older, 9)
+        add("new", self.newer, 5, elad="20261120")
+        add("earlier", self.newer, 7)
+        add("unknown", self.newer, 2, elad="invalid")
+        add("move", self.older, 20, sv="004")
+        add("move", self.newer, 21)
+        add("conflict", self.older, 3)
+        add("conflict", self.older, 4)
+        add("conflict", self.newer, 5)
+        with database_connection() as db:
+            db.register("source", pd.DataFrame(rows))
+            db.execute(f"CREATE TABLE {TABLE_IPL_HISTORY} AS SELECT * FROM source")
+
+    def test_scoped_totals_and_exact_case_evidence(self):
+        self.assertEqual(list_ipl_dates(), [self.newer, self.older])
+        summary = {category: row for category, *row in summarize_ipl_comparison(self.older, self.newer, "000", 2026)}
+        self.assertEqual({key: value[-1] for key, value in summary.items()}, {
+            "increase": 20, "old": -9, "new": 5, "earlier": 7, "unknown": 2, "scope": 21, "invalid": None,
+        })
+        old = sum(row[3] for row in summary.values())
+        new = sum(row[4] for row in summary.values())
+        self.assertEqual((old, new), (19, 65))
+        self.assertEqual(sum(row[-1] or 0 for row in summary.values()), new - old)
+
+        page = load_ipl_comparison_page(self.older, self.newer, "000", 2026, None, 0, 2)
+        self.assertEqual(list(page["case_id"]), ["move", "increase"])
+        raw = load_ipl_case_records(self.older, self.newer, page.iloc[1]["case_key"])
+        self.assertEqual(list(raw["/BIC/YBWRFTAGE"]), ["10", "30"])
+        conflicts = load_ipl_comparison_page(self.older, self.newer, "000", 2026, "invalid", 0, 25)
+        self.assertEqual(len(load_ipl_case_records(self.older, self.newer, conflicts.iloc[0]["case_key"])), 3)
+
+    def test_validates_dates_and_feeds_the_grid(self):
+        with self.assertRaisesRegex(ValueError, "vor dem neueren"):
+            summarize_ipl_comparison(self.newer, self.older, "all", "all")
+        with self.assertRaisesRegex(ValueError, "nicht mehr im Archiv"):
+            summarize_ipl_comparison(self.older, "2026-11-30", "all", "all")
+
+        app = Dash(__name__)
+        register_ipl_comparison_callbacks(app)
+        load_page = app.callback_map["ipl-compare-cases.getRowsResponse"]["callback"].__wrapped__
+        page = load_page({"startRow": 0, "endRow": 25}, {
+            "scope": [self.older, self.newer, "000", 2026], "counts": {"new": 1},
+        }, "new")
+        self.assertEqual(page["rowCount"], 1)
+        self.assertEqual(page["rowData"][0]["elad"], "20.11.2026")
+        self.assertEqual(page["rowData"][0]["delta"], 5)
