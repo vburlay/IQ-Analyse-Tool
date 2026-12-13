@@ -1,0 +1,123 @@
+<section id="iq-function-map" lang="de" aria-labelledby="iq-function-title">
+  <h2 id="iq-function-title">IQ-Tool · Funktionsübersicht</h2>
+  <div class="iq-map">
+    <section class="iq-note iq-forecast">
+      <h3>Prognose</h3>
+      <ul>
+        <li><strong>Grafiken:</strong> Ist-Verlauf, Prognose und Prognosehistorie</li>
+        <li><strong>Werte &amp; Nachweis:</strong> gespeicherte Werte mit dem aktuellen Bestand DSO abgleichen</li>
+        <li><strong>Prognoseabgleich:</strong> Wochenprognose mit SAP-Ist vergleichen</li>
+      </ul>
+    </section>
+    <div class="iq-wheel" aria-hidden="true">
+      <div class="iq-core"><strong>Prognose</strong><span>Fälle und<br>Lückentage</span></div>
+      <span class="iq-wheel-analysis">Analyse</span>
+      <span class="iq-wheel-anomaly">Auffällig-<br>keiten</span>
+      <span class="iq-wheel-quality">Datenqualität</span>
+    </div>
+    <section class="iq-note iq-analysis">
+      <h3>Analyse</h3>
+      <ul>
+        <li>Kennzahlen und zeitlicher Verlauf</li>
+        <li>Kreuztabelle und Details im Bestand DSO</li>
+        <li>Auswertung nach ELAD, IPL oder Ankerjahr</li>
+      </ul>
+    </section>
+    <section class="iq-note iq-anomaly">
+      <h3>Auffälligkeiten</h3>
+      <ul>
+        <li>Wochen mit ungewöhnlich vielen Lückentagen bei neuen Fällen</li>
+        <li>Beitrag des größten Falls</li>
+        <li><strong>IPL vergleichen:</strong> Veränderungen zwischen zwei IPL bis zum Einzelfall nachvollziehen</li>
+      </ul>
+    </section>
+    <section class="iq-note iq-quality">
+      <h3>Datenqualität</h3>
+      <ul>
+        <li>Fehler, Prüfhinweise und zeitliche Abdeckung im Überblick</li>
+        <li>Von der Prüfung zu den betroffenen Rohdaten</li>
+      </ul>
+    </section>
+  </div>
+  <p class="text-small text-muted iq-terms"><strong>ELAD</strong> · erstes Ladedatum &nbsp; <strong>IPL</strong> · Datum des Datenstands</p>
+</section>
+<style>
+#iq-function-map {
+  --iq-analysis: var(--viz-series-1, var(--blue));
+  --iq-anomaly: var(--viz-series-2, var(--orange));
+  --iq-quality: var(--viz-series-3, var(--green));
+  --iq-rule: color-mix(in srgb, var(--foreground) 34%, transparent);
+  color: var(--foreground);
+}
+#iq-function-map h2 { text-align: center; margin-bottom: 14px; }
+#iq-function-map .iq-map {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 248px minmax(0, 1fr);
+  grid-template-areas: ". forecast ." "analysis wheel anomaly" ". quality .";
+  gap: 20px;
+  align-items: center;
+}
+#iq-function-map .iq-note { position: relative; }
+#iq-function-map .iq-note h3 { margin-bottom: 6px; }
+#iq-function-map .iq-note ul { margin: 0; padding-inline-start: 1.15em; }
+#iq-function-map .iq-note li + li { margin-top: 5px; }
+#iq-function-map .iq-forecast { grid-area: forecast; width: min(390px, 162%); justify-self: center; }
+#iq-function-map .iq-analysis { grid-area: analysis; }
+#iq-function-map .iq-anomaly { grid-area: anomaly; }
+#iq-function-map .iq-quality { grid-area: quality; }
+#iq-function-map .iq-note::after {
+  content: ""; position: absolute; background: var(--iq-rule); pointer-events: none;
+}
+#iq-function-map .iq-forecast::after { left: 50%; top: calc(100% + 4px); width: 1px; height: 12px; }
+#iq-function-map .iq-analysis::after { left: calc(100% + 3px); top: 50%; width: 14px; height: 1px; }
+#iq-function-map .iq-anomaly::after { right: calc(100% + 3px); top: 50%; width: 14px; height: 1px; }
+#iq-function-map .iq-quality::after { left: 50%; bottom: calc(100% + 4px); width: 1px; height: 12px; }
+#iq-function-map .iq-wheel {
+  grid-area: wheel;
+  position: relative;
+  justify-self: center;
+  width: 248px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: conic-gradient(
+    color-mix(in srgb, var(--iq-anomaly) 22%, var(--background)) 0deg 119deg,
+    var(--background) 119deg 121deg,
+    color-mix(in srgb, var(--iq-quality) 22%, var(--background)) 121deg 239deg,
+    var(--background) 239deg 241deg,
+    color-mix(in srgb, var(--iq-analysis) 22%, var(--background)) 241deg 359deg,
+    var(--background) 359deg
+  );
+}
+#iq-function-map .iq-core {
+  position: absolute;
+  inset: 26%;
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  text-align: center;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+#iq-function-map .iq-wheel > span { position: absolute; text-align: center; transform: translate(-50%, -50%); }
+#iq-function-map .iq-wheel-analysis { left: 15%; top: 36%; }
+#iq-function-map .iq-wheel-anomaly { left: 85%; top: 36%; }
+#iq-function-map .iq-wheel-quality { left: 50%; top: 86%; }
+#iq-function-map .iq-terms { text-align: center; margin-top: 16px; }
+@media (max-width: 650px) {
+  #iq-function-map .iq-map {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas: "wheel wheel" "forecast forecast" "analysis anomaly" "quality quality";
+  }
+  #iq-function-map .iq-forecast { width: auto; justify-self: stretch; }
+  #iq-function-map .iq-note::after { display: none; }
+}
+@media (max-width: 430px) {
+  #iq-function-map .iq-map {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "wheel" "forecast" "analysis" "anomaly" "quality";
+  }
+}
+</style>
