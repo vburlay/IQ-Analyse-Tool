@@ -9,6 +9,7 @@ from pack.forecast_runs import ALL_ANCHOR_YEARS, load_forecast_runs
 from pack.config import ANALYSIS_START_YEAR, RAW_BESTAND_DISPLAY_COLUMNS
 from pack.ui.styles import *
 from pack.ui.forecast_checks import forecast_check_panel
+from pack.ui.ipl_comparison import ipl_comparison_panel
 from pack.ui.components import (
     section_title,
     make_grid,
@@ -504,6 +505,11 @@ def render_forecast_tab():
     scope = {"year": default_year, "sv": default_sachverhalt, "stichtag": str(stichtag_default), "interval": 80}
     detail_rows, detail_cols = forecast_detail_grid_data(load_forecast_runs())
 
+    sv_options = [{"label": value, "value": value} for value in
+                  ("000", "004", "005", "01a", "01b", "01c", "04a", "04b", "04c", "all")]
+    year_options = [{"label": str(year), "value": year}
+                    for year in range(default_year, ANALYSIS_START_YEAR - 1, -1)]
+
     page = html.Div(
         [
             dcc.Store(id="forecast-form-id", data=str(uuid4())),
@@ -538,21 +544,7 @@ def render_forecast_tab():
                             html.Label("Sachverhalt", style={"fontWeight": "bold", "color": TEXT}),
                             dcc.Dropdown(
                                 id="forecast-sachverhalt",
-                                options=[
-                                    {"label": value, "value": value}
-                                    for value in [
-                                        "000",
-                                        "004",
-                                        "005",
-                                        "01a",
-                                        "01b",
-                                        "01c",
-                                        "04a",
-                                        "04b",
-                                        "04c",
-                                        "all",
-                                    ]
-                                ],
+                                options=sv_options,
                                 value=default_sachverhalt,
                                 placeholder="Sachverhalt auswählen",
                                 clearable=False,
@@ -568,13 +560,7 @@ def render_forecast_tab():
                             ),
                             dcc.Dropdown(
                                 id="forecast-year-filter",
-                                options=[
-                                    *[
-                                        {"label": str(year), "value": year}
-                                        for year in range(default_year, ANALYSIS_START_YEAR - 1, -1)
-                                    ],
-                                    {"label": f"Alle ab {ANALYSIS_START_YEAR}", "value": "all"},
-                                ],
+                                options=[*year_options, {"label": f"Alle ab {ANALYSIS_START_YEAR}", "value": "all"}],
                                 value=default_year,
                                 clearable=False,
                             ),
@@ -624,18 +610,16 @@ def render_forecast_tab():
                 style=SECTION_STYLE,
             ),
 
-            html.Details(
-                [
+            html.Div([
+                html.Details([
                     html.Summary(
                         "Neue Fälle mit auffälligen Lückentagen",
                         style={**SUBTITLE_STYLE, "fontSize": "18px", "cursor": "pointer"},
                     ),
                     html.Div(id="forecast-severity-content", style=CHART_CARD_STYLE),
-                ],
-                id="forecast-severity-details",
-                open=False,
-                style=SECTION_STYLE,
-            ),
+                ], id="forecast-severity-details", open=False),
+                ipl_comparison_panel([*year_options, {"label": "Alle", "value": "all"}], sv_options),
+            ], style=SECTION_STYLE),
 
             html.Div(
                 [

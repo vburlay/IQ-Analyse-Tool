@@ -13,7 +13,7 @@ from pack.forecast_runs import (
     ForecastRun, load_forecast_value_comparisons, load_forecast_value_history, save_forecast_run,
 )
 from pack.services.forecast_comparison_service import refresh_forecast_value_comparisons
-from pack.config import ANALYSIS_START_YEAR, MSD_COLUMN, RAW_BESTAND_COLUMNS
+from pack.config import ANALYSIS_START_YEAR, RAW_BESTAND_COLUMNS
 
 from dash import ALL, Input, Output, State, ctx, html, no_update
 import pandas as pd
@@ -26,7 +26,8 @@ from pack.services.monitoring_service import (
     DSO_PAGE_SIZE, DSO_PAGE_SIZES, RESULT_CODES, get_monitoring_dso_page, get_monitoring_grid_data,
     get_monitoring_kpis, get_monitoring_stand_text,
 )
-from pack.ui.components import sidebar_button_style
+from pack.ui.components import format_forecast_raw_records, sidebar_button_style
+from pack.ui.ipl_comparison import register_ipl_comparison_callbacks
 from pack.ui.forecast import (
     build_anchor_forecast_figures,
     forecast_detail_grid_data,
@@ -47,22 +48,6 @@ SIDEBAR_ITEMS = [
     ("tab-anchor-forecast", "📈 Prognose"),
     ("tab-quality", "🔎 Datenqualität"),
 ]
-
-
-def format_forecast_raw_records(raw):
-    # Format date columns for the grid without changing the DuckDB records.
-    import json
-    raw_rows = json.loads(raw.to_json(orient="records", date_format="iso"))
-    for record in raw_rows:
-        for column in ("/BIC/YBWRAVON", "/BIC/YBWRELAD", "/BIC/YBWRABIS", "/BIC/YBWRIPL", MSD_COLUMN):
-            value = record.get(column)
-            if value is None:
-                continue
-            text = str(value)
-            compact = text[:10].replace("-", "")
-            if len(compact) == 8 and compact.isdigit():
-                record[column] = f"{compact[6:8]}.{compact[4:6]}.{compact[:4]}"
-    return raw_rows
 
 
 def forecast_parameters(sachverhalt, year, stichtag, interval):
@@ -86,6 +71,7 @@ def invalid_forecast_deadline(result):
 
 
 def register_callbacks(app):
+    register_ipl_comparison_callbacks(app)
     forecast_lock = threading.Lock()
     last_forecast_click = OrderedDict()
 

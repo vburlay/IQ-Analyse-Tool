@@ -807,3 +807,63 @@
 .ag-theme-alpine .ag-cell.forecast-actual-difference {
     background-color: #fff0cf;
 }
+
+.ipl-compare-dialog[open] {
+    position: fixed;
+    inset: 0;
+    z-index: 1250;
+    width: min(1120px, calc(100vw - 32px));
+    max-height: calc(100vh - 40px);
+    padding: 22px;
+    box-sizing: border-box;
+    overflow: auto;
+    border: 1px solid #cbd9df;
+    border-radius: 12px;
+    box-shadow: 0 0 0 100vmax #20344280;
+    background: white;
+    color: #233b48;
+}
+
+.ipl-compare-heading {
+    display: flex;
+    align-items: start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.ipl-compare-heading h3 {
+    margin: 0;
+}
+
+.ipl-compare-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+    gap: 12px;
+    margin: 12px 0;
+}
+
+.ipl-compare-button {
+    margin: 8px 0;
+    padding: 7px 12px;
+    border: 1px solid #b5cbd2;
+    border-radius: 6px;
+    background: #edf5f6;
+    color: #284956;
+    cursor: pointer;
+}
+
+.ipl-compare-button:disabled {
+    opacity: .55;
+    cursor: default;
+}
+
+.ipl-compare-summary {
+    margin: 10px 0;
+    padding: 12px;
+    border-radius: 6px;
+    background: #f0f5f7;
+}
+
+.ipl-compare-summary p {
+    margin: 4px 0;
+}

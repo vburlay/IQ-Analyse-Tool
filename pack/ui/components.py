@@ -1,7 +1,9 @@
+import json
 from typing import Optional
 from dash import html
 import dash_ag_grid as dag
 
+from pack.config import MSD_COLUMN
 from pack.ui.styles import *
 
 # ============================================================
@@ -84,3 +86,18 @@ def sidebar_button_style(tab_id: str, active_tab: str, collapsed: bool = False):
         "textAlign": "center" if collapsed else "left",
         "padding": "14px 10px" if collapsed else "14px 16px",
     }
+
+
+def format_forecast_raw_records(raw):
+    # Format date columns for the grid without changing the DuckDB records.
+    raw_rows = json.loads(raw.to_json(orient="records", date_format="iso"))
+    for record in raw_rows:
+        for column in ("/BIC/YBWRAVON", "/BIC/YBWRELAD", "/BIC/YBWRABIS", "/BIC/YBWRIPL", MSD_COLUMN):
+            value = record.get(column)
+            if value is None:
+                continue
+            text = str(value)
+            compact = text[:10].replace("-", "")
+            if len(compact) == 8 and compact.isdigit():
+                record[column] = f"{compact[6:8]}.{compact[4:6]}.{compact[:4]}"
+    return raw_rows
