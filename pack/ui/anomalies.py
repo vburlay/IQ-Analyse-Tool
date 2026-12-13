@@ -115,7 +115,8 @@ def build_severity_section(sachverhalt, year, start=None, end=None, *, exclude_f
             "large_cases": int(row["large_cases"]),
         })
     columns = [
-        {"headerName": label, "field": field, "minWidth": width}
+        {"headerName": label, "field": field, "minWidth": width, "flex": 1,
+         "wrapHeaderText": True, "autoHeaderHeight": True}
         for field, label, width in [
             ("week", "Woche ab", 130), ("cases", "Neue Fälle", 120),
             ("days", "Lückentage neuer Fälle", 180),
@@ -143,6 +144,12 @@ def build_severity_section(sachverhalt, year, start=None, end=None, *, exclude_f
                 "function": "params.value == null ? '' : "
                 r"String(params.value).replace(/^(\d{4})-?(\d{2})-?(\d{2})(?:T.*| .*)?$/, '$3.$2.$1')"
             }
+    if rows:
+        weekly_grid = make_grid("forecast-severity-grid", rows, columns, auto_height=True,
+                                get_row_id="params.data.week_id")
+        del weekly_grid.columnSize
+    else:
+        weekly_grid = html.Div("Keine auffälligen Wochen nach dieser Regel.")
     return html.Div([
         dcc.Store(id="forecast-anomaly-context", data={"year": year, "sachverhalt": sachverhalt,
                         "exclude_followup_reasons": exclude_followup_reasons}),
@@ -166,9 +173,7 @@ def build_severity_section(sachverhalt, year, start=None, end=None, *, exclude_f
 
             ),
         ], style={"marginBottom": "12px"}),
-        make_grid("forecast-severity-grid", rows, columns, auto_height=True,
-                  get_row_id="params.data.week_id")
-        if rows else html.Div("Keine auffälligen Wochen nach dieser Regel."),
+        weekly_grid,
         html.Details([
             html.Summary("Bestand DSO", style={"cursor": "pointer", "marginTop": "16px"}),
             html.Div(id="forecast-anomaly-raw-message", role="status", style={"margin": "10px 0"}),
