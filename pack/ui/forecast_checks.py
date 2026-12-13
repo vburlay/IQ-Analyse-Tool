@@ -36,7 +36,7 @@ def _chart_row(charts):
     return html.Div(charts, className="forecast-check-grid")
 
 
-def _bar_row(label, display, width, color, *, left=0, centered=False):
+def _bar_row(label, display, width, color, *, left=0, centered=False, tooltip=None):
     return html.Div([
         html.Span(label),
         html.Span(
@@ -46,7 +46,7 @@ def _bar_row(label, display, width, color, *, left=0, centered=False):
             **{"aria-hidden": "true"},
         ),
         html.Strong(display),
-    ], className="forecast-check-bar-row")
+    ], className="forecast-check-bar-row", title=tooltip)
 
 
 def _first_check(data, key, title, unit):
@@ -66,17 +66,23 @@ def _first_check(data, key, title, unit):
 
 def _history_chart(data, key, title, unit, relative):
     rows = data.sort_values("target_week")
-    pairs = zip(rows[f"predicted_{key}"], rows[f"actual_{key}"])
+    pairs = list(zip(rows[f"predicted_{key}"], rows[f"actual_{key}"]))
     deltas = [_relative(f, a) if relative else a - f for f, a in pairs]
     limit = max((abs(delta) for delta in deltas if pd.notna(delta)), default=0) or 1
     bars = []
-    for week, delta in zip(rows["target_week"], deltas):
+    for week, delta, (forecast, actual) in zip(rows["target_week"], deltas, pairs):
         available = pd.notna(delta)
         width = 50 * abs(delta) / limit if available else 0
         left = 50 - width if available and delta < 0 else 50
         suffix = "%" if relative else unit
         value = f"{_number(delta, signed=True, decimals=1 if relative else 0)} {suffix}" if available else "—"
-        bars.append(_bar_row(week.strftime("%d.%m.%Y"), value, width, "actual", left=left, centered=True))
+        tooltip = (
+            f"Prognose: {_number(forecast)} {unit} · SAP-Ist: {_number(actual)} {unit} "
+            f"· Abweichung: {_number(actual - forecast, signed=True)} {unit}"
+        )
+        bars.append(_bar_row(
+            week.strftime("%d.%m.%Y"), value, width, "actual", left=left, centered=True, tooltip=tooltip,
+        ))
     return html.Div([
         html.H4(title),
         html.Div("0", className="forecast-check-zero", **{"aria-hidden": "true"}),
@@ -146,6 +152,19 @@ def forecast_check_charts(scope, selected_week=None):
     ]
 
 
+def _accuracy_summary(completed):
+    cards = []
+    for key, title, unit in METRICS:
+        deviations = (completed[f"actual_{key}"] - completed[f"predicted_{key}"]).dropna()
+        cards.append(html.Div([
+            html.H4(title),
+            html.Div(f"Mittlerer absoluter Fehler: {_number(deviations.abs().mean(), decimals=1)} {unit}"),
+            html.Div(f"Mittlere Abweichung: {_number(deviations.mean(), signed=True, decimals=1)} {unit}"),
+            html.Div(f"Abgeglichene Wochen: {len(deviations)}", className="forecast-check-meta"),
+        ], className="forecast-check-card"))
+    return _chart_row(cards)
+
+
 def forecast_check_history(scope, unit):
     data = _scoped_checks(scope)
     if data.empty:
@@ -158,7 +177,12 @@ def forecast_check_history(scope, unit):
         else html.P("Der Verlauf erscheint ab zwei abgeglichenen Wochen.", style={"color": TEXT_MUTED})
     )
     return [
-        html.H4("Verlauf der Abweichungen", style={"margin": "14px 0 6px"}),
+        *([
+            html.H4("Prognosegüte", style={"margin": "14px 0 6px"}),
+            _accuracy_summary(completed),
+        ] if not completed.empty else []),
+        html.H4("Abweichung von der Wochenprognose (SAP-Ist − Prognose)",
+                style={"margin": "14px 0 6px"}),
         history,
     ], not can_show_history
 
@@ -180,8 +204,8 @@ def forecast_check_panel():
             html.Div([
                 html.Button("‹", id="forecast-check-prev-week", n_clicks=0,
                             className="forecast-week-arrow", **{"aria-label": "Vorherige Woche"}),
-                dcc.Slider(id="forecast-check-week", min=0, max=1, step=1, value=0,
-                           marks={}, updatemode="mouseup", disabled=True, className="forecast-week-slider"),
+                dcc.Dropdown(id="forecast-check-week", options=[], value=None, clearable=False,
+                             disabled=True, placeholder="Zielwoche auswählen"),
                 html.Button("›", id="forecast-check-next-week", n_clicks=0,
                             className="forecast-week-arrow", **{"aria-label": "Nächste Woche"}),
             ], className="forecast-week-navigation"),

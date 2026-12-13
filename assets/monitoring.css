@@ -795,10 +795,6 @@
     cursor: default;
 }
 
-.forecast-week-slider {
-    padding-bottom: 0;
-}
-
 .forecast-check-history-scroll {
     max-height: 28rem;
     overflow-y: auto;

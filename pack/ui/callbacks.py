@@ -105,7 +105,7 @@ def register_callbacks(app):
         try:
             report = load_quality_report(year, sv)
             return (
-                overview_content(report), report.checks,
+                overview_content(report, year, sv), report.checks,
                 [{"label": f"{c['Prüfung']} ({c['Zeilen']} Zeilen)", "value": c["id"]} for c in report.checks],
                 f"Die Qualitätsprüfung zeigt Zeilen mit erstem Ladedatum von {ANALYSIS_START_YEAR} "
                 "bis zum laufenden Jahr. Fehlende oder nicht lesbare erste Ladedaten bleiben zur Prüfung enthalten. "
@@ -543,7 +543,7 @@ def register_callbacks(app):
 
     @app.callback(
         Output("forecast-check-week-dates", "data"),
-        Output("forecast-check-week", "max"),
+        Output("forecast-check-week", "options"),
         Output("forecast-check-week", "value"),
         Output("forecast-check-week", "disabled"),
         Output("forecast-check-week-summary", "children"),
@@ -556,9 +556,11 @@ def register_callbacks(app):
         if not applied or view != "checks":
             return (no_update,) * 6
         options, default_week, summary, hidden = forecast_check_weeks(applied)
-        dates = [option["value"] for option in reversed(options)]
-        index = dates.index(default_week) if dates else 0
-        return dates, max(1, len(dates) - 1), index, len(dates) < 2, summary, hidden
+        ordered = list(reversed(options))
+        dates = [option["value"] for option in ordered]
+        choices = [{"label": option["label"], "value": index} for index, option in enumerate(ordered)]
+        index = dates.index(default_week) if dates else None
+        return dates, choices, index, len(dates) < 2, summary, hidden
 
     @app.callback(
         Output("forecast-check-week", "value", allow_duplicate=True),

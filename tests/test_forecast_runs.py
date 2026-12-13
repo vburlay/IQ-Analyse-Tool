@@ -27,7 +27,9 @@ from pack.forecast_runs import (
 from pack.ui.refresh import run_hana_refresh
 from pack.hana_import import HanaImportError, clear_local_database, ensure_local_database, refresh_from_hana
 from pack.services.forecast_check_service import load_forecast_checks, prepare_next_load_check
-from pack.ui.forecast_checks import _difference, _history_chart, forecast_check_charts, forecast_check_weeks
+from pack.ui.forecast_checks import (
+    _accuracy_summary, _difference, _history_chart, forecast_check_charts, forecast_check_weeks,
+)
 from pack.services.forecast_service import calculate_stichtag_forecast
 from pack.services.quality_service import load_quality_report
 from pack.ui.callbacks import register_callbacks
@@ -178,8 +180,23 @@ class ForecastRunsTests(unittest.TestCase):
         self.assertEqual(_difference(0, 25, "Tage"), "Δ +25 Tage (Prognose = 0)")
         chart = _history_chart(result, "days", "Lückentage", "Tage", True)
         self.assertEqual(chart.children[2].children[2].children, "-59,9 %")
+        self.assertIn("SAP-Ist: 325 Tage", chart.children[2].title)
         clear_local_database()
         self.assertTrue(load_forecast_checks("000").empty)
+
+    def test_forecast_accuracy_separates_error_size_from_direction(self):
+        completed = pd.DataFrame({
+            "predicted_cases": [4, 4], "actual_cases": [3, 3],
+            "predicted_days": [1000, 1029], "actual_days": [1329, 634],
+        })
+        cases, days = _accuracy_summary(completed).children
+        self.assertEqual([item.children for item in cases.children[1:]], [
+            "Mittlerer absoluter Fehler: 1,0 Fälle",
+            "Mittlere Abweichung: -1,0 Fälle",
+            "Abgeglichene Wochen: 2",
+        ])
+        self.assertEqual(days.children[1].children, "Mittlerer absoluter Fehler: 362,0 Tage")
+        self.assertEqual(days.children[2].children, "Mittlere Abweichung: -33,0 Tage")
 
     def test_values_archive_reopens_the_saved_weekly_points(self):
         legacy, run = self.make_run(), self.make_run()

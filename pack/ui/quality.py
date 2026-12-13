@@ -163,7 +163,7 @@ def forecast_readiness_card(report):
     ], className="quality-readiness-card")
 
 
-def overview_content(report):
+def overview_content(report, year="all", sv="all"):
     hana_check = next(check for check in report.checks if check["id"] == "hana_reconciliation")
     source = report.source
     keys = case_key_frame(source, report.dates["/BIC/YBWRAVON"])
@@ -214,9 +214,14 @@ def overview_content(report):
             html.Div(detail, className="quality-kpi-detail"),
         ], className="quality-kpi-card")
 
+    scope = f"ELAD {start_date:%d.%m.%Y}–31.12.{date.today().year}"
+    filters = f"Ankerjahr {year if year != 'all' else 'alle'} · Sachverhalt {sv if sv != 'all' else 'alle'}"
     cards = html.Div([
-        metric("Geprüfte Daten", f"{len(source):,}".replace(",", "."),
-               f"{total_cases:,} Fälle mit gültigem Schlüssel".replace(",", "."), "#245778"),
+        metric("Geprüfte Zeilen", f"{len(source):,}".replace(",", "."), [
+            html.Div(f"{total_cases:,} Fälle mit gültigem Schlüssel".replace(",", ".")),
+            html.Div(f"{scope} · auch ohne gültiges ELAD"),
+            html.Div(filters),
+        ], "#245778"),
         metric("Fälle mit Prüfbedarf", f"{affected_cases:,}".replace(",", "."),
                f"{int(report.affected.sum()):,} betroffene Datensätze".replace(",", "."), "#a26c20" if active else "#307450"),
         metric("Anteil betroffener Fälle",
