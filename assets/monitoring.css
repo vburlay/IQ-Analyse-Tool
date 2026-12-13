@@ -812,9 +812,9 @@
     position: fixed;
     inset: 0;
     z-index: 1250;
-    width: min(1120px, calc(100vw - 32px));
+    width: calc(100vw - 24px);
     max-height: calc(100vh - 40px);
-    padding: 22px;
+    padding: clamp(12px, 1.15vw, 22px);
     box-sizing: border-box;
     overflow: auto;
     border: 1px solid #cbd9df;

@@ -97,23 +97,24 @@ def _case_grid(key, older, newer):
         return definition
 
     columns = [
-        column("BP Versicherter", "case_id", 120),
-        column("Erstes Ladedatum (ELAD)", "elad", 135),
+        column("BP Versicherter", "case_id", 108),
+        column("Erstes Ladedatum (ELAD)", "elad", 110),
         *({
             "headerName": f"{label} · {_date(ipl)}",
             "wrapHeaderText": True, "autoHeaderHeight": True,
             "children": [
-                column("Sachverhalt", f"{side}_sv", 115),
-                column("Lückentage", f"{side}_days", 115),
+                column("Sachverhalt", f"{side}_sv", 100),
+                column("Lückentage", f"{side}_days", 100),
             ],
         } for label, ipl, side in (("Älterer IPL", older, "old"), ("Neuerer IPL", newer, "new"))),
-        column("Differenz (Lückentage)", "delta", 135, tooltip="Neuerer IPL minus älterer IPL"),
-        column("Fallgruppe", "category", 190),
-        column("Ankerbeginn", "anchor_start", 120),
-        column("BP des Stammversicherten", "iqbps", 155),
-        column("BP-Nummer der Firma", "bpf", 155),
+        column("Differenz (Lückentage)", "delta", 112, tooltip="Neuerer IPL minus älterer IPL"),
+        column("Fallgruppe", "category", 160),
+        column("Ankerbeginn", "anchor_start", 105),
+        column("BP des Stammversicherten", "iqbps", 118),
+        column("BP-Nummer der Firma", "bpf", 118),
     ]
     grid = make_grid("ipl-compare-cases", column_defs=columns, get_row_id="params.data.case_key")
+    grid.defaultColDef["floatingFilter"] = False
     del grid.rowData
     grid.rowModelType = "infinite"
     grid.dashGridOptions.update(animateRows=False, paginationPageSize=25, cacheBlockSize=25,
