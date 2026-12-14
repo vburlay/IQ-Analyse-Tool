@@ -23,7 +23,7 @@
     grid-row: 1;
     justify-self: end;
     display: grid;
-    justify-items: end;
+    justify-items: center;
     gap: 3px;
     color: #005e3f;
 }
