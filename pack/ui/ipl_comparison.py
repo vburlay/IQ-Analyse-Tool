@@ -84,7 +84,7 @@ def _figure(summary):
 def _case_grid(key, older, newer):
     def column(label, field, width, *, tooltip=None):
         definition = {
-            "headerName": label, "field": field, "minWidth": width,
+            "headerName": label, "field": field, "minWidth": width, "flex": 1,
             "wrapHeaderText": True, "autoHeaderHeight": True,
             "sortable": False, "filter": False,
         }
@@ -94,27 +94,32 @@ def _case_grid(key, older, newer):
             definition["valueFormatter"] = {"function": (
                 "params.value == null ? '—' : params.value.toLocaleString('de-DE', {maximumFractionDigits: 6})"
             )}
+        else:
+            definition["valueFormatter"] = {"function": "params.value == null || params.value === '' ? '—' : params.value"}
+        if field == "category":
+            definition["tooltipField"] = field
         return definition
 
     columns = [
-        column("BP Versicherter", "case_id", 108),
-        column("Erstes Ladedatum (ELAD)", "elad", 110),
+        column("BP Versicherter", "case_id", 104),
+        column("Erstes Ladedatum (ELAD)", "elad", 104),
         *({
             "headerName": f"{label} · {_date(ipl)}",
             "wrapHeaderText": True, "autoHeaderHeight": True,
             "children": [
-                column("Sachverhalt", f"{side}_sv", 100),
-                column("Lückentage", f"{side}_days", 100),
+                column("Sachverhalt", f"{side}_sv", 94),
+                column("Lückentage", f"{side}_days", 94),
             ],
         } for label, ipl, side in (("Älterer IPL", older, "old"), ("Neuerer IPL", newer, "new"))),
         column("Differenz (Lückentage)", "delta", 112, tooltip="Neuerer IPL minus älterer IPL"),
-        column("Fallgruppe", "category", 160),
-        column("Ankerbeginn", "anchor_start", 105),
-        column("BP des Stammversicherten", "iqbps", 118),
+        column("Fallgruppe", "category", 150),
+        column("Ankerbeginn", "anchor_start", 101),
+        column("BP des Stammversicherten", "iqbps", 138),
         column("BP-Nummer der Firma", "bpf", 118),
     ]
     grid = make_grid("ipl-compare-cases", column_defs=columns, get_row_id="params.data.case_key")
     grid.defaultColDef["floatingFilter"] = False
+    del grid.columnSize
     del grid.rowData
     grid.rowModelType = "infinite"
     grid.dashGridOptions.update(animateRows=False, paginationPageSize=25, cacheBlockSize=25,

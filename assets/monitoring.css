@@ -824,6 +824,10 @@
     width: min(1320px, calc(100vw - 24px));
 }
 
+#ipl-compare-cases.ag-theme-alpine {
+    --ag-cell-horizontal-padding: 9px;
+}
+
 .ipl-compare-heading {
     display: flex;
     align-items: start;
