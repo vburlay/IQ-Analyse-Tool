@@ -11,7 +11,7 @@ from pack.data_access import database_connection
 from pack.services.ipl_comparison_service import (
     list_ipl_dates, load_ipl_case_records, load_ipl_comparison_page, summarize_ipl_comparison,
 )
-from pack.ui.ipl_comparison import register_ipl_comparison_callbacks
+from pack.ui.ipl_comparison import _figure, register_ipl_comparison_callbacks
 
 
 class IplComparisonTests(unittest.TestCase):
@@ -38,6 +38,12 @@ class IplComparisonTests(unittest.TestCase):
         add("unknown", self.newer, 2, elad="invalid")
         add("move", self.older, 20, sv="004")
         add("move", self.newer, 21)
+        add("move-out", self.older, 4)
+        add("move-out", self.newer, 8, sv="004")
+        add("decrease", self.older, 14)
+        add("decrease", self.newer, 11)
+        add("unchanged", self.older, 12)
+        add("unchanged", self.newer, 12)
         add("conflict", self.older, 3)
         add("conflict", self.older, 4)
         add("conflict", self.newer, 5)
@@ -49,12 +55,22 @@ class IplComparisonTests(unittest.TestCase):
         self.assertEqual(list_ipl_dates(), [self.newer, self.older])
         summary = {category: row for category, *row in summarize_ipl_comparison(self.older, self.newer, "000", 2026)}
         self.assertEqual({key: value[-1] for key, value in summary.items()}, {
-            "increase": 20, "old": -9, "new": 5, "earlier": 7, "unknown": 2, "scope": 21, "invalid": None,
+            "increase": 20, "old": -9, "new": 5, "earlier": 7, "unknown": 2, "scope": 17,
+            "decrease": -3, "unchanged": 0, "invalid": None,
         })
         old = sum(row[3] for row in summary.values())
         new = sum(row[4] for row in summary.values())
-        self.assertEqual((old, new), (19, 65))
+        self.assertEqual((old, new), (49, 88))
         self.assertEqual(sum(row[-1] or 0 for row in summary.values()), new - old)
+        bars = _figure(summary).data[0]
+        self.assertEqual(dict(zip((data[0] for data in bars.customdata), bars.x)), {
+            "increase": 20, "decrease": -3, "old": -9, "new": 5, "earlier": 7, "unknown": 2, "scope": 17,
+        })
+        self.assertEqual(sum(bars.x), new - old)
+        for (category, count), delta in zip(bars.customdata, bars.x):
+            cases = load_ipl_comparison_page(self.older, self.newer, "000", 2026, category, 0, 25)
+            self.assertEqual(len(cases), count)
+            self.assertEqual(cases["delta"].sum(), delta)
 
         page = load_ipl_comparison_page(self.older, self.newer, "000", 2026, None, 0, 2)
         self.assertEqual(list(page["case_id"]), ["move", "increase"])

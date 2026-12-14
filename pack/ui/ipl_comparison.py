@@ -15,6 +15,19 @@ from pack.services.ipl_comparison_service import (
 from pack.ui.components import format_forecast_raw_records, make_grid
 
 
+SHORT_CATEGORY_LABELS = {
+    "new": "Neue Fälle (ELAD)",
+    "earlier": "Früher geladen, nur neuer IPL",
+    "unknown": "Nur neuer IPL, ELAD unklar",
+    "increase": "Bekannte Fälle mit Zuwachs",
+    "decrease": "Bekannte Fälle mit Rückgang",
+    "old": "Nur älterer IPL",
+    "scope": "Auswahlwechsel",
+    "unchanged": "Unverändert",
+    "invalid": "Nicht eindeutig",
+}
+
+
 def _options(values):
     return [{"label": label, "value": key} for key, label in values]
 
@@ -66,13 +79,14 @@ def ipl_comparison_panel(year_options, sv_options):
 def _figure(summary):
     points = [(category, summary[category]) for category in CATEGORIES
               if category not in ("unchanged", "invalid") and category in summary]
-    labels = [CATEGORIES[category] for category, _ in points]
-    values = [float(row[4]) for _, row in points]
+    labels = [SHORT_CATEGORY_LABELS[category] for category, _ in points]
+    values = [float(delta) for _, (*_, delta) in points]
     chart = go.Figure(go.Bar(
         x=values, y=labels, orientation="h",
         customdata=[[category, row[0]] for category, row in points],
         marker_color=["#b36557" if value < 0 else "#26808b" for value in values],
-        hovertemplate="%{y}<br>%{x:,.2f} Lückentage · %{customdata[1]} Fälle<extra></extra>",
+        hovertext=[CATEGORIES[category] for category, _ in points],
+        hovertemplate="%{hovertext}<br>%{x:,.2f} Lückentage · %{customdata[1]} Fälle<extra></extra>",
     ))
     chart.update_layout(template="plotly_white", height=max(220, 100 + 35 * len(values)),
                         margin=dict(l=12, r=20, t=15, b=35), clickmode="event")
@@ -96,8 +110,8 @@ def _case_grid(key, older, newer):
             )}
         else:
             definition["valueFormatter"] = {"function": "params.value == null || params.value === '' ? '—' : params.value"}
-        if field == "category":
-            definition["tooltipField"] = field
+        if field == "category_short":
+            definition["tooltipField"] = "category"
         return definition
 
     columns = [
@@ -112,13 +126,13 @@ def _case_grid(key, older, newer):
             ],
         } for label, ipl, side in (("Älterer IPL", older, "old"), ("Neuerer IPL", newer, "new"))),
         column("Differenz (Lückentage)", "delta", 112, tooltip="Neuerer IPL minus älterer IPL"),
-        column("Fallgruppe", "category", 150),
-        column("Ankerbeginn", "anchor_start", 101),
+        column("Fallgruppe", "category_short", 150),
+        column("Ankerbeginn", "anchor_start", 120),
         column("BP des Stammversicherten", "iqbps", 138),
         column("BP-Nummer der Firma", "bpf", 118),
     ]
     grid = make_grid("ipl-compare-cases", column_defs=columns, get_row_id="params.data.case_key")
-    grid.defaultColDef["floatingFilter"] = False
+    grid.defaultColDef.update(floatingFilter=False, wrapText=False, autoHeight=False)
     del grid.columnSize
     del grid.rowData
     grid.rowModelType = "infinite"
@@ -209,7 +223,7 @@ def register_ipl_comparison_callbacks(app):
             if category in counts:
                 return no_update, category, False
         return _options([("all", "Alle Fälle"), *(
-            (key, f"{label} ({_number(counts[key])})") for key, label in CATEGORIES.items() if key in counts
+            (key, f"{label} ({_number(counts[key])})") for key, label in SHORT_CATEGORY_LABELS.items() if key in counts
         )]), "all", False
 
     @app.callback(
@@ -240,6 +254,7 @@ def register_ipl_comparison_callbacks(app):
             return {"rowData": [], "rowCount": 0}
         for field in ("anchor_start", "elad"):
             rows[field] = rows[field].dt.strftime("%d.%m.%Y")
+        rows["category_short"] = rows["category"].map(SHORT_CATEGORY_LABELS)
         rows["category"] = rows["category"].map(CATEGORIES)
         return {"rowData": json.loads(rows.to_json(orient="records")), "rowCount": total}
 

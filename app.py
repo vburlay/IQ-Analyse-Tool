@@ -71,17 +71,16 @@ app.layout = html.Div(
             style=CONTENT_STYLE,
             className="app-content",
             children=[
-                html.H1(
-                    APP_TITLE,
-                    className="app-title",
-                    style={
-                        "textAlign": "center",
-                        "marginTop": "10px",
-                        "marginBottom": "5px",
-                        "fontSize": "37px",
-                        "color": "#404945",
-                    },
-                ),
+                html.Header([
+                    html.Div([
+                        html.Div([
+                            html.Img(src=app.get_asset_url("aok-logo-brand.svg"), alt="", width=69, height=32),
+                            html.Img(src=app.get_asset_url("aok-logo-icon.svg"), alt="", width=32, height=32),
+                        ], className="app-aok-logo", **{"aria-hidden": "true"}),
+                        html.Span("AOK Rheinland/Hamburg", className="app-aok-region"),
+                    ], className="app-aok-brand"),
+                    html.H1(APP_TITLE, className="app-title"),
+                ], className="app-header"),
                 html.Div(
                     monitoring_heading(get_monitoring_stand_text()), id="app-section-title",
                     className="app-section-heading app-section-title--monitoring",
