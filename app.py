@@ -74,8 +74,8 @@ app.layout = html.Div(
                 html.Header([
                     html.Div([
                         html.Div([
-                            html.Img(src=app.get_asset_url("aok-logo-brand.svg"), alt="", width=69, height=32),
-                            html.Img(src=app.get_asset_url("aok-logo-icon.svg"), alt="", width=32, height=32),
+                            html.Img(src=app.get_asset_url("aok-logo-brand.svg"), alt="", width=82, height=38),
+                            html.Img(src=app.get_asset_url("aok-logo-icon.svg"), alt="", width=38, height=38),
                         ], className="app-aok-logo", **{"aria-hidden": "true"}),
                         html.Span("AOK Rheinland/Hamburg", className="app-aok-region"),
                     ], className="app-aok-brand"),
