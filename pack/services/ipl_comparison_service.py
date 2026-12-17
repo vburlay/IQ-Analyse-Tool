@@ -1,8 +1,8 @@
-"""Read-only comparison of the archived records for two IPL dates."""
+"""Read-only comparison of two IPL dates in the current SAP delivery."""
 
 from datetime import date
 
-from pack.config import CASE_KEY_COLUMNS, RAW_BESTAND_COLUMNS, TABLE_IPL_HISTORY
+from pack.config import CASE_KEY_COLUMNS, RAW_BESTAND_COLUMNS, TABLE_RAW
 from pack.data_access import database_connection
 
 
@@ -32,9 +32,9 @@ CATEGORIES = {
 }
 
 PAIR_SQL = f"""
-WITH archived AS (
+WITH selected_ipl AS (
     SELECT DISTINCT {RAW_COLUMNS}
-    FROM {TABLE_IPL_HISTORY}
+    FROM {TABLE_RAW}
     WHERE {IPL} IN ($older, $newer)
 ), records AS (
     SELECT {KEY_SELECT}, {IPL} AS ipl, {SV} AS sv,
@@ -47,7 +47,7 @@ WITH archived AS (
                 AND try_cast("/BIC/YBWRABIS" AS DATE) >= try_cast($year || '-01-01' AS DATE),
                 false
            )) AS in_scope
-    FROM archived
+    FROM selected_ipl
 ), per_case AS (
     SELECT {KEY}, ipl, any_value(sv) AS sv, any_value(elad) AS elad,
            any_value(days) AS days, bool_or(in_scope) AS in_scope,
@@ -99,7 +99,7 @@ def list_ipl_dates():
     with database_connection(read_only=True) as db:
         return [value for (value,) in db.execute(f"""
             SELECT DISTINCT strftime(try_strptime({IPL}::VARCHAR, '%Y%m%d'), '%Y-%m-%d') AS value
-            FROM {TABLE_IPL_HISTORY} WHERE value IS NOT NULL ORDER BY value DESC
+            FROM {TABLE_RAW} WHERE value IS NOT NULL ORDER BY value DESC
         """).fetchall()]
 
 
@@ -115,10 +115,10 @@ def summarize_ipl_comparison(older, newer, sv, year):
     params = _parameters(older, newer, sv, year)
     with database_connection(read_only=True) as db:
         available = db.execute(f"""
-            SELECT count(DISTINCT {IPL}) FROM {TABLE_IPL_HISTORY} WHERE {IPL} IN (?, ?)
+            SELECT count(DISTINCT {IPL}) FROM {TABLE_RAW} WHERE {IPL} IN (?, ?)
         """, [params["older"], params["newer"]]).fetchone()[0]
         if available != 2:
-            raise ValueError("Die gewählten IPL sind nicht mehr im Archiv verfügbar.")
+            raise ValueError("Die gewählten IPL sind im aktuellen SAP-Import nicht verfügbar.")
         return db.execute(PAIR_SQL + """
             SELECT category, count(*) AS cases,
                    countif(category <> 'invalid' AND old_in_scope) AS old_cases,
@@ -149,7 +149,7 @@ def load_ipl_case_records(older, newer, case_key):
         return db.execute(f"""
             WITH cases AS (
                 SELECT DISTINCT {RAW_COLUMNS}, {KEY_SELECT}
-                FROM {TABLE_IPL_HISTORY} WHERE {IPL} IN ($older, $newer)
+                FROM {TABLE_RAW} WHERE {IPL} IN ($older, $newer)
             )
             SELECT {RAW_COLUMNS} FROM cases WHERE {KEY_JSON} = $case_key ORDER BY {IPL}
         """, {"older": params["older"], "newer": params["newer"], "case_key": case_key}).df()

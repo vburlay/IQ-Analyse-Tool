@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pandas as pd
 from dash import Dash
 
-from pack.config import RAW_BESTAND_COLUMNS, TABLE_IPL_HISTORY
+from pack.config import RAW_BESTAND_COLUMNS, TABLE_RAW
 from pack.data_access import database_connection
 from pack.services.ipl_comparison_service import (
     list_ipl_dates, load_ipl_case_records, load_ipl_comparison_page, summarize_ipl_comparison,
@@ -51,7 +51,7 @@ class IplComparisonTests(unittest.TestCase):
         add("year-change", self.newer, 30, sv="01a", anchor_end="2025-12-31")
         with database_connection() as db:
             db.register("source", pd.DataFrame(rows))
-            db.execute(f"CREATE TABLE {TABLE_IPL_HISTORY} AS SELECT * FROM source")
+            db.execute(f"CREATE TABLE {TABLE_RAW} AS SELECT * FROM source")
 
     def test_scoped_totals_and_exact_case_evidence(self):
         self.assertEqual(list_ipl_dates(), [self.newer, self.older])
@@ -107,7 +107,7 @@ class IplComparisonTests(unittest.TestCase):
     def test_validates_dates_and_feeds_the_grid(self):
         with self.assertRaisesRegex(ValueError, "vor dem neueren"):
             summarize_ipl_comparison(self.newer, self.older, "all", "all")
-        with self.assertRaisesRegex(ValueError, "nicht mehr im Archiv"):
+        with self.assertRaisesRegex(ValueError, "im aktuellen SAP-Import nicht verfügbar"):
             summarize_ipl_comparison(self.older, "2026-11-30", "all", "all")
 
         app = Dash(__name__)

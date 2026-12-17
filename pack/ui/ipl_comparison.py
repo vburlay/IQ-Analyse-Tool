@@ -1,4 +1,4 @@
-"""On-demand IPL comparison and archived case evidence."""
+"""On-demand IPL comparison and case evidence from the current SAP delivery."""
 
 from datetime import date
 import json
@@ -48,7 +48,7 @@ def ipl_comparison_panel(year_options, sv_options):
                 html.H3("Bestand DSO zwischen zwei IPL vergleichen", id="ipl-compare-title"),
                 html.Button("Schließen", id="ipl-compare-close", className="ipl-compare-button"),
             ], className="ipl-compare-heading"),
-            html.P("Vergleichen Sie zwei IPL-Stände und sehen Sie, welche Fälle die Veränderung der Lückentage erklären."),
+            html.P("Vergleichen Sie zwei IPL aus dem aktuellen SAP-Import anhand der Veränderungen je Fall."),
             html.Div([
                 html.Div([html.Label(label, htmlFor=component_id),
                           dcc.Dropdown(id=component_id, options=options, clearable=False)])
@@ -166,7 +166,7 @@ def register_ipl_comparison_callbacks(app):
         try:
             dates = list_ipl_dates()
         except Exception:
-            logging.exception("Could not read archived IPL dates")
+            logging.exception("Could not read IPL dates from the current SAP delivery")
             dates = []
         options = _options((value, _date(value)) for value in dates)
         return True, options, dates[1] if len(dates) >= 2 else None, options, next(iter(dates), None), sv, year, len(dates) < 2
@@ -189,7 +189,7 @@ def register_ipl_comparison_callbacks(app):
             if "data-version-store.data" in ctx.triggered_prop_ids and opened:
                 return None, "Die Daten wurden aktualisiert. Bitte öffnen Sie den Vergleich erneut.", *empty[2:]
             if opened and (not older or not newer):
-                return None, "Für den Vergleich sind zwei gespeicherte IPL erforderlich.", *empty[2:]
+                return None, "Für den Vergleich sind zwei IPL im aktuellen SAP-Import erforderlich.", *empty[2:]
             return empty
         if not older or not newer:
             return None, "Bitte wählen Sie zwei IPL aus.", *empty[2:]
@@ -293,5 +293,5 @@ def register_ipl_comparison_callbacks(app):
             grid.dashGridOptions["animateRows"] = False
             return html.Div([html.H4("Bestand DSO"), *summaries, grid])
         except Exception:
-            logging.exception("Archived IPL evidence could not be loaded")
+            logging.exception("IPL evidence from the current SAP delivery could not be loaded")
             return "Die Rohdatensätze konnten nicht geladen werden."

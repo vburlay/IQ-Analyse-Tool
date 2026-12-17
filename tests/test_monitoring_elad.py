@@ -12,6 +12,7 @@ from pack.services.monitoring_service import (
 )
 from pack.config import RAW_BESTAND_COLUMNS
 from pack.data_access import database_connection, load_anchor_monitoring_cases
+from pack.services.ipl_comparison_service import list_ipl_dates, load_ipl_comparison_page
 from pack.ui.monitoring import build_monitoring_main_fig, ipl_result_tooltip
 from pack.hana_import import clear_local_database, refresh_from_hana
 
@@ -71,10 +72,11 @@ class MonitoringEladTests(unittest.TestCase):
                 for delivery in (
                     [("20261205", "old-only"), ("20261205", "current"),
                      ("20261213", "old-only"), ("20261213", "current")],
-                    [("20261205", "current"), ("20261213", "current"), ("20261220", "newest")],
+                    [("20261205", "current"), ("20261213", "current"), ("20261220", "current")],
                 ):
                     source = pd.DataFrame([
-                        {**record, "/BIC/YBWRIPL": ipl, "/B99/S_BWPKKD": case, "/BIC/YBWRFTAGE": 10}
+                        {**record, "/BIC/YBWRIPL": ipl, "/B99/S_BWPKKD": case, "/BIC/YBWRFTAGE": 10,
+                         "/BIC/YBWRSV": "01b" if ipl == "20261205" else "01a"}
                         for ipl, case in delivery
                     ])
                     with patch("pack.hana_import._load_hana_frame", return_value=source):
@@ -84,6 +86,10 @@ class MonitoringEladTests(unittest.TestCase):
                 self.assertEqual(chart["x"].dt.strftime("%Y%m%d").tolist(),
                                  ["20261123", "20261130", "20261205", "20261213", "20261220"])
                 self.assertEqual(chart["DATENSAETZE"].tolist(), [1, 1, 1, 1, 1])
+                self.assertEqual(list_ipl_dates(), ["2026-12-20", "2026-12-13", "2026-12-05"])
+                transitions = load_ipl_comparison_page("2026-12-05", "2026-12-20", "01a", 2026, None, 0, 25)
+                self.assertEqual(list(zip(transitions["old_sv"], transitions["new_sv"], transitions["category"])),
+                                 [("01b", "01a", "scope")])
                 clear_local_database()
                 self.assertTrue(get_monitoring_chart_data(2026, "ipl").empty)
 
