@@ -43,7 +43,7 @@ class MonitoringEladTests(unittest.TestCase):
 
                 chart = get_monitoring_chart_data(2026, "ipl")
                 self.assertEqual(chart["x"].tolist(), [pd.Timestamp("2026-11-23"), pd.Timestamp("2026-11-30")])
-                self.assertEqual(chart["TAGEN"].tolist(), [10, 15])
+                self.assertEqual(chart["TAGEN"].tolist(), [365, 365])
                 self.assertEqual(chart["DATENSAETZE"].tolist(), [1, 1])
                 figure = build_monitoring_main_fig(2026, "ipl")
                 self.assertEqual(list(figure.data[0].y), [1, 1])
@@ -52,22 +52,22 @@ class MonitoringEladTests(unittest.TestCase):
                 self.assertEqual(tooltip.children[0].children, "IPL 23.11.2026 · 1 Datensätze")
                 self.assertEqual(tooltip.children[1].children[1].children[0].children[1].children, "offen")
                 rows, _ = get_monitoring_grid_data(2026, "ipl")
-                self.assertEqual(rows[-1]["Potential"], 25)
+                self.assertEqual(rows[-1]["Potential"], 730)
                 _, days, _, _, _, count = get_monitoring_dso_page(2026, "ipl", "01a", 0)
-                self.assertEqual((days, count), (25, 2))
+                self.assertEqual((days, count), (730, 2))
                 elad_chart = get_monitoring_chart_data(2026, "elad")
                 self.assertEqual(elad_chart["x"].tolist(), [pd.Timestamp("2026-11-23")])
-                self.assertEqual(elad_chart["TAGEN"].tolist(), [25])
+                self.assertEqual(elad_chart["TAGEN"].tolist(), [730])
                 rows, _ = get_monitoring_grid_data(2026, "elad")
-                self.assertEqual(rows[-1]["Potential"], 25)
+                self.assertEqual(rows[-1]["Potential"], 730)
                 _, days, _, _, _, count = get_monitoring_dso_page(2026, "elad", "01a", 0)
-                self.assertEqual((days, count), (25, 2))
+                self.assertEqual((days, count), (730, 2))
                 self.assertTrue(get_monitoring_chart_data(2025, "elad").empty)
-                self.assertEqual(get_monitoring_chart_data(2026, "anchor")["TAGEN"].sum(), 25)
+                self.assertEqual(get_monitoring_chart_data(2026, "anchor")["TAGEN"].sum(), 730)
                 rows, _ = get_monitoring_grid_data(2026, "anchor")
-                self.assertEqual(rows[-1]["Potential"], 25)
+                self.assertEqual(rows[-1]["Potential"], 730)
                 _, days, _, _, _, count = get_monitoring_dso_page(2026, "anchor", "01a", 0, field="offen")
-                self.assertEqual((days, count), (25, 2))
+                self.assertEqual((days, count), (730, 2))
                 self.assertTrue(get_monitoring_chart_data(2025, "anchor").empty)
                 for delivery in (
                     [("20261205", "old-only"), ("20261205", "current"),
@@ -118,31 +118,35 @@ class MonitoringEladTests(unittest.TestCase):
             rows, _ = get_monitoring_grid_data(2025, "anchor", anchor_cases=cases)
             graph = build_monitoring_main_fig(2025, "anchor", anchor_cases=cases)
             for mode, year, expected_days, expected_count in (
-                ("anchor", 2025, 30, 3), ("elad", 2024, 40, 4), ("ipl", 2025, 40, 4),
+                ("anchor", 2025, 360, 3), ("elad", 2024, 124, 4), ("ipl", 2025, 360, 4),
             ):
                 with self.subTest(mode=mode):
                     records, days, _, _, _, count = get_monitoring_dso_page(year, mode, "01a", 0)
                     self.assertEqual((days, count, len(records)), (expected_days, expected_count, expected_count))
                     self.assertIn("999", {row["/BIC/YBWRERGBN"] for row in records})
+                    self.assertEqual(sum(row["ftag"] for row in records), days)
+                    mode_rows, _ = get_monitoring_grid_data(year, mode)
+                    self.assertEqual(mode_rows[-1]["Potential"], days)
+                    self.assertEqual(get_monitoring_chart_data(year, mode)["TAGEN"].sum(), days)
             for sv, field, expected in (
-                ("01a", "Fami erfasst", 15),
-                ("Gesamtergebnis", "offen", 10),
-                ("01a", "Sonstige Ergebnisschlüssel", 5),
-                ("01a", "Ertrag", 15),
+                ("01a", "Fami erfasst", 120),
+                ("Gesamtergebnis", "offen", 120),
+                ("01a", "Sonstige Ergebnisschlüssel", 120),
+                ("01a", "Ertrag", 120),
                 ("01a", "storno", 0),
             ):
                 with self.subTest(sv=sv, field=field):
                     _, days, _, _, _, count = get_monitoring_dso_page(2025, "anchor", sv, 0, field=field)
                     self.assertEqual((days, count), (expected, int(expected != 0)))
-            for mode, year in (("elad", 2024), ("ipl", 2025)):
+            for mode, year, expected_days in (("elad", 2024, 62), ("ipl", 2025, 120)):
                 _, days, _, _, _, count = get_monitoring_dso_page(year, mode, "01a", 0, field="offen")
-                self.assertEqual((days, count), (20, 2))
+                self.assertEqual((days, count), (expected_days, 2))
 
         self.assertEqual(len(cases), 3)
         self.assertEqual(chart["x"].tolist(), [pd.Timestamp("2024-12-16")])
-        self.assertEqual(chart["TAGEN"].sum(), 30)
-        self.assertEqual(rows[-1]["Potential"], 30)
-        self.assertEqual(rows[-1]["Fami erfasst"], 15)
+        self.assertEqual(chart["TAGEN"].sum(), 360)
+        self.assertEqual(rows[-1]["Potential"], 360)
+        self.assertEqual(rows[-1]["Fami erfasst"], 120)
         self.assertEqual(graph.data[0].customdata[0][0], "16.12.2024")
 
     def test_chart_uses_only_selected_elad_year(self):

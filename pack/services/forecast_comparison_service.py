@@ -6,7 +6,7 @@ from collections import defaultdict
 import duckdb
 import pandas as pd
 
-from pack.data_access import DATABASE_LOCK, load_forecast_actual_totals
+from pack.data_access import DATABASE_LOCK, SAP_DAYS, load_forecast_actual_totals
 from pack.forecast_runs import load_forecast_value_history, save_forecast_value_comparisons
 
 
@@ -38,17 +38,17 @@ def refresh_forecast_value_comparisons(run_ids=None):
         for run_id, _, snapshot in load_forecast_value_history(run_ids):
             comparisons[run_id] = {}
             cohort = (str(snapshot["year"]), snapshot["sv"], snapshot.get("exclude_followup_reasons", False),
-                      snapshot.get("result_code", "all"))
+                      snapshot.get("result_code", "all"), snapshot.get("days_method", SAP_DAYS))
             for row in snapshot["rows"]:
                 if row["status"] == "Ist" and "start" in row and "end" in row:
                     by_cohort[cohort].append((run_id, row))
 
         complete = True
-        for (year, sachverhalt, exclude_reasons, result_code), cohort_rows in by_cohort.items():
+        for (year, sachverhalt, exclude_reasons, result_code, days_method), cohort_rows in by_cohort.items():
             periods = {(row["start"], row["end"]) for _, row in cohort_rows}
             try:
                 actual = load_forecast_actual_totals(
-                    periods, year, sachverhalt, exclude_followup_reasons=exclude_reasons, result_code=result_code,
+                    periods, year, sachverhalt, exclude_followup_reasons=exclude_reasons, result_code=result_code, days_method=days_method,
                 )
             except (duckdb.Error, ValueError, KeyError):
                 complete = False

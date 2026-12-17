@@ -5,6 +5,7 @@ import pandas as pd
 import plotly.graph_objects as go
 from dash import html, dcc
 
+from pack.data_access import ANCHOR_YEAR_DAYS, FTAG_LABEL, SAP_DAYS
 from pack.forecast_runs import ALL_ANCHOR_YEARS, load_forecast_runs
 from pack.config import ANALYSIS_START_YEAR, RAW_BESTAND_DISPLAY_COLUMNS
 from pack.ui.styles import *
@@ -286,9 +287,9 @@ def anchor_graph_components(df_filtered, forecast_result, stichtag, selected_yea
     ]
 
 
-def forecast_values_data(dataset, result, target, year, sachverhalt, calculated_at, *, result_code="all"):
+def forecast_values_data(dataset, result, target, year, sachverhalt, calculated_at, *, result_code="all", days_method=SAP_DAYS):
     rows = []
-    context = {"year": year, "sv": sachverhalt, "rows": rows, "result_code": result_code}
+    context = {"year": year, "sv": sachverhalt, "rows": rows, "result_code": result_code, "days_method": days_method}
     if dataset.empty:
         return context
     visible, start, end = prepare_anchor_forecast_display_data(dataset, year, target)
@@ -352,13 +353,17 @@ def forecast_value_history_rows(history, current_run_id=None, *, comparisons=Non
                 "origin": "Aktuell" if run_id == current_run_id else "Historie",
                 "exclude_followup_reasons": exclude_reasons,
                 "result_code": snapshot.get("result_code", "all"),
+                "days_method": snapshot.get("days_method", SAP_DAYS),
+                "days_method_label": (
+                    FTAG_LABEL if snapshot.get("days_method") == ANCHOR_YEAR_DAYS else "Lückentage aus SAP"
+                ),
                 "result_label": "offen" if snapshot.get("result_code") == "001" else "all",
                 "actual_differences": comparisons.get(run_id, {}).get(row["id"], {}),
             })
     return rows
 
 
-def forecast_evidence_grid():
+def forecast_evidence_grid(days_method=SAP_DAYS):
     raw_grid = make_grid("forecast-values-dso-grid", [], [
         {"headerName": field, "field": field, "minWidth": 190,
          "headerClass": "header-faelle-sub",
@@ -366,6 +371,8 @@ def forecast_evidence_grid():
          "filterParams": {"debounceMs": 350}}
         for field in RAW_BESTAND_DISPLAY_COLUMNS
     ])
+    if days_method == ANCHOR_YEAR_DAYS:
+        raw_grid.columnDefs.append({"headerName": FTAG_LABEL, "field": "ftag", "minWidth": 225})
     del raw_grid.rowData
     raw_grid.rowModelType = "infinite"
     raw_grid.dashGridOptions.update(
@@ -388,6 +395,7 @@ def forecast_values_panel(saved_history=()):
             ("week", "Woche", 250), ("calculated", "Berechnet am", 170), ("status", "Status", 100),
             ("year", "Ankerjahr", 110), ("sv", "Sachverhalt", 125), ("origin", "Quelle", 145),
             ("result_label", "Ergebnisschlüssel", 165),
+            ("days_method_label", "Tagesgrundlage", 220),
         )
     ]
     column_defs = [
@@ -446,7 +454,7 @@ def render_forecast_tab():
     default_sachverhalt = "000"
     default_year = pd.Timestamp.today().year
     df_init = prepare_anchor_forecast_plot_dataset(
-        default_sachverhalt, default_year,
+        default_sachverhalt, default_year, days_method=ANCHOR_YEAR_DAYS,
     )
     last_date = pd.to_datetime(df_init.get("IPL"), errors="coerce").max() if not df_init.empty else pd.Timestamp.today()
     stichtag_default = (
@@ -577,7 +585,7 @@ def render_forecast_tab():
                     ),
                     html.Div(id="forecast-severity-content", style=CHART_CARD_STYLE),
                 ], id="forecast-severity-details", open=False),
-                ipl_comparison_panel([*year_options, {"label": "Alle", "value": "all"}], sv_options),
+                ipl_comparison_panel(year_options, sv_options),
             ], style=SECTION_STYLE),
 
             html.Div(

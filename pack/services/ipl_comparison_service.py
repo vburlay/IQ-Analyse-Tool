@@ -3,7 +3,7 @@
 from datetime import date
 
 from pack.config import CASE_KEY_COLUMNS, RAW_BESTAND_COLUMNS, TABLE_RAW
-from pack.data_access import database_connection
+from pack.data_access import anchor_ftag_sql, database_connection
 
 
 CASE_FIELDS = ("case_id", "anchor_start", "iqbps", "bpf")
@@ -38,7 +38,7 @@ WITH selected_ipl AS (
     WHERE {IPL} IN ($older, $newer)
 ), records AS (
     SELECT {KEY_SELECT}, {IPL} AS ipl, {SV} AS sv,
-           try_cast("/BIC/YBWRFTAGE" AS DECIMAL(38, 6)) AS days,
+           {{days_sql}} AS days,
            coalesce(try_cast("/BIC/YBWRELAD" AS DATE),
                     try_strptime("/BIC/YBWRELAD"::VARCHAR, '%Y%m%d')::DATE) AS elad,
            ($sv = 'all' OR coalesce({SV} = $sv, false))
@@ -111,6 +111,12 @@ def _parameters(older, newer, sv, year):
             "sv": str(sv), "year": str(year)}
 
 
+def _comparison_sql(year):
+    if year in (None, "all"):
+        raise ValueError("Für den IPL-Vergleich bitte ein Ankerjahr auswählen.")
+    return PAIR_SQL.format(days_sql=anchor_ftag_sql(year))
+
+
 def summarize_ipl_comparison(older, newer, sv, year):
     params = _parameters(older, newer, sv, year)
     with database_connection(read_only=True) as db:
@@ -119,7 +125,7 @@ def summarize_ipl_comparison(older, newer, sv, year):
         """, [params["older"], params["newer"]]).fetchone()[0]
         if available != 2:
             raise ValueError("Die gewählten IPL sind im aktuellen SAP-Import nicht verfügbar.")
-        return db.execute(PAIR_SQL + """
+        return db.execute(_comparison_sql(year) + """
             SELECT category, count(*) AS cases,
                    countif(category <> 'invalid' AND old_in_scope) AS old_cases,
                    countif(category <> 'invalid' AND new_in_scope) AS new_cases,
@@ -133,7 +139,7 @@ def load_ipl_comparison_page(older, newer, sv, year, category, start, end):
     params = _parameters(older, newer, sv, year)
     params.update(category=category, start=start, size=end - start)
     with database_connection(read_only=True) as db:
-        return db.execute(PAIR_SQL + """
+        return db.execute(_comparison_sql(year) + """
             SELECT case_key, case_id, anchor_start, iqbps, bpf, old_sv, new_sv, elad,
                    old_record_days AS old_days, new_record_days AS new_days,
                    old_in_scope, new_in_scope, delta, category
@@ -143,13 +149,14 @@ def load_ipl_comparison_page(older, newer, sv, year, category, start, end):
         """, params).df()
 
 
-def load_ipl_case_records(older, newer, case_key):
+def load_ipl_case_records(older, newer, case_key, *, year=None):
     params = _parameters(older, newer, "all", "all")
+    ftag_column = f", {anchor_ftag_sql(year)} AS ftag" if year is not None else ""
     with database_connection(read_only=True) as db:
         return db.execute(f"""
             WITH cases AS (
                 SELECT DISTINCT {RAW_COLUMNS}, {KEY_SELECT}
                 FROM {TABLE_RAW} WHERE {IPL} IN ($older, $newer)
             )
-            SELECT {RAW_COLUMNS} FROM cases WHERE {KEY_JSON} = $case_key ORDER BY {IPL}
+            SELECT {RAW_COLUMNS}{ftag_column} FROM cases WHERE {KEY_JSON} = $case_key ORDER BY {IPL}
         """, {"older": params["older"], "newer": params["newer"], "case_key": case_key}).df()

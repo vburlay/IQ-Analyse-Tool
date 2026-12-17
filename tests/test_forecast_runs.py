@@ -159,6 +159,11 @@ class ForecastRunsTests(unittest.TestCase):
         save_forecast_run(run, load_check=check)
         open_run = replace(self.make_run(), created_at=run.created_at, result_code="001")
         save_forecast_run(open_run, {"year": 2025, "sv": "000", "rows": []}, load_check=check)
+        calculated_run = replace(self.make_run(), created_at=run.created_at, result_code="001")
+        save_forecast_run(
+            calculated_run, {"year": 2025, "sv": "000", "rows": [], "days_method": "ankerjahr"},
+            load_check=check,
+        )
         self.assertTrue(load_forecast_checks("000")["actual_ipl"].isna().all())
 
         import_sap("20251013", [("3", "2025-10-13", 25, None)])
@@ -171,8 +176,10 @@ class ForecastRunsTests(unittest.TestCase):
         ])
         import_sap("20251021", [("3", "2025-10-13", 900, None)])
         result = load_forecast_checks("000", result_code="all")
-        open_result = load_forecast_checks("000", result_code="001").iloc[0]
+        open_result = load_forecast_checks("000", result_code="001", days_method="sap").iloc[0]
         self.assertEqual((open_result["actual_cases"], open_result["actual_days"]), (1, 25))
+        calculated = load_forecast_checks("000", result_code="001", days_method="ankerjahr").iloc[0]
+        self.assertEqual((calculated["actual_cases"], calculated["actual_days"]), (1, 365))
         row = result.iloc[0]
         self.assertEqual(row["actual_ipl"].date(), date(2025, 10, 20))
         scope = {"year": 2025, "stichtag": self.target.isoformat(), "interval": .90}

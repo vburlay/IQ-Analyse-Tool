@@ -3,12 +3,16 @@ from datetime import timedelta
 from dash import dcc, html
 import pandas as pd
 
-from pack.data_access import get_latest_ipl_value
+from pack.data_access import ANCHOR_YEAR_DAYS, FTAG_LABEL, get_latest_ipl_value
 from pack.services.forecast_check_service import load_forecast_checks
 from pack.ui.styles import CHART_CARD_STYLE, SUBTITLE_STYLE, TEXT, TEXT_MUTED
 
 
 METRICS = (("cases", "Neue Fälle", "Fälle"), ("days", "Neue Lückentage", "Tage"))
+
+
+def _days_method_label(method):
+    return FTAG_LABEL if method == ANCHOR_YEAR_DAYS else "Lückentage aus SAP"
 
 
 def _number(value, *, signed=False, decimals=0):
@@ -70,7 +74,8 @@ def _history_chart(data, key, title, unit, relative):
     deltas = [_relative(f, a) if relative else a - f for f, a in pairs]
     limit = max((abs(delta) for delta in deltas if pd.notna(delta)), default=0) or 1
     bars = []
-    for week, delta, (forecast, actual) in zip(rows["target_week"], deltas, pairs):
+    methods = rows["days_method"] if "days_method" in rows else ["sap"] * len(rows)
+    for week, delta, (forecast, actual), method in zip(rows["target_week"], deltas, pairs, methods):
         available = pd.notna(delta)
         width = 50 * abs(delta) / limit if available else 0
         left = 50 - width if available and delta < 0 else 50
@@ -79,6 +84,7 @@ def _history_chart(data, key, title, unit, relative):
         tooltip = (
             f"Prognose: {_number(forecast)} {unit} · SAP-Ist: {_number(actual)} {unit} "
             f"· Abweichung: {_number(actual - forecast, signed=True)} {unit}"
+            + (f" · {_days_method_label(method)}" if key == "days" else "")
         )
         bars.append(_bar_row(
             week.strftime("%d.%m.%Y"), value, width, "actual", left=left, centered=True, tooltip=tooltip,
@@ -146,6 +152,7 @@ def forecast_check_charts(scope, selected_week=None):
         metadata.append(f"SAP-IPL {row.actual_ipl:%d.%m.%Y}")
     else:
         metadata.append("Passender SAP-Datenstand ausstehend" if missed.loc[row.name] else "SAP-Ist ausstehend")
+    metadata.append(_days_method_label(row.days_method))
     return [
         html.P(" · ".join(metadata), className="forecast-check-meta"),
         _chart_row([_first_check(latest, *metric) for metric in METRICS]),
@@ -179,7 +186,13 @@ def forecast_check_history(scope, unit):
     return [
         *([
             html.H4("Prognosegüte", style={"margin": "14px 0 6px"}),
-            _accuracy_summary(completed),
+            *[
+                html.Div([
+                    html.P(_days_method_label(method), className="forecast-check-meta"),
+                    _accuracy_summary(group),
+                ])
+                for method, group in completed.groupby("days_method", sort=False)
+            ],
         ] if not completed.empty else []),
         html.H4("Abweichung von der Wochenprognose (SAP-Ist − Prognose)",
                 style={"margin": "14px 0 6px"}),

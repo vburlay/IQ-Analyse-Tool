@@ -2,6 +2,7 @@ from pack.services.forecast_check_service import prepare_next_load_check
 from pack.ui.forecast_checks import forecast_check_charts, forecast_check_history, forecast_check_weeks
 from pack.ui.quality import render_quality_tab, overview_content
 from pack.services.quality_service import DISPLAY_DATES, load_quality_report, parse_source_date, text_filter_mask
+from pack.data_access import ANCHOR_YEAR_DAYS, SAP_DAYS, forecast_days_column
 from pack.data_access import DATABASE_LOCK, load_anchor_monitoring_cases, load_anomaly_raw_records, load_current_forecast_actual_records
 from pack.ui.anomalies import build_severity_section
 import logging
@@ -65,7 +66,9 @@ def forecast_parameters(sachverhalt, year, stichtag, result_code):
 
 
 def calculate_forecast_for_scope(sachverhalt, year, target, result_code):
-    dataset = prepare_anchor_forecast_plot_dataset(sachverhalt, year, result_code=result_code)
+    dataset = prepare_anchor_forecast_plot_dataset(
+        sachverhalt, year, result_code=result_code, days_method=SAP_DAYS if year == "all" else ANCHOR_YEAR_DAYS,
+    )
     return dataset, calculate_stichtag_forecast(sachverhalt, target.isoformat(), None, year, dataset=dataset)
 
 
@@ -662,7 +665,7 @@ def register_callbacks(app):
         if selection and selection["row"]["id"] == selected_id and "forecast-values-grid.rowData" not in ctx.triggered_prop_ids:
             return True, no_update, no_update, no_update
         return (
-            True, False, html.Div(forecast_evidence_grid(), key=row["id"]),
+            True, False, html.Div(forecast_evidence_grid(row.get("days_method", SAP_DAYS)), key=row["id"]),
             {"year": row["year"], "sv": row["sv"], "row": row},
         )
 
@@ -685,14 +688,14 @@ def register_callbacks(app):
             raw = load_current_forecast_actual_records(
                 row["start"], row["end"], selection["year"], selection["sv"],
                 exclude_followup_reasons=row.get("exclude_followup_reasons", False),
-                result_code=row.get("result_code", "all"),
+                result_code=row.get("result_code", "all"), days_method=row.get("days_method", SAP_DAYS),
             )
             if raw.empty:
                 return empty, "Keine passenden Datensätze im aktuellen Bestand DSO."
-            actual_days = pd.to_numeric(raw["/BIC/YBWRFTAGE"], errors="raise").sum()
+            actual_days = pd.to_numeric(raw[forecast_days_column(row.get("days_method", SAP_DAYS))], errors="raise").sum()
             visible = raw
             for column, model in (request.get("filterModel") or {}).items():
-                if column not in RAW_BESTAND_COLUMNS:
+                if column not in raw.columns:
                     raise ValueError("Ungültige Filterspalte")
                 values = visible[column]
                 if column in DISPLAY_DATES:
@@ -748,6 +751,7 @@ def register_callbacks(app):
             start, end = figure["layout"]["xaxis"]["range"]
             return build_severity_section(
                 scope["sv"], scope["year"], start=start, end=end, result_code=scope.get("result_code", "all"),
+                days_method=SAP_DAYS if scope["year"] == "all" else ANCHOR_YEAR_DAYS,
             )
         except Exception:
             logging.exception("Weekly case severity diagnostics failed")
@@ -779,7 +783,7 @@ def register_callbacks(app):
                 week_id, context["year"], context["sachverhalt"],
                 selected["cases"], selected["days"],
                 exclude_followup_reasons=context.get("exclude_followup_reasons", False),
-                result_code=context.get("result_code", "all"),
+                result_code=context.get("result_code", "all"), days_method=context.get("days_method", SAP_DAYS),
             )
             raw_rows = format_forecast_raw_records(raw)
             message = (
@@ -892,7 +896,10 @@ def register_callbacks(app):
                         )
                     run = ForecastRun.from_result(result, target, year, sachverhalt, result_code=result_code)
                     cases_figure, days_figure = build_anchor_forecast_figures(dataset, result, target.isoformat(), year)
-                    values = forecast_values_data(dataset, result, target.isoformat(), year, sachverhalt, run.created_at, result_code=result_code)
+                    values = forecast_values_data(
+                        dataset, result, target.isoformat(), year, sachverhalt, run.created_at,
+                        result_code=result_code, days_method=SAP_DAYS if year == "all" else ANCHOR_YEAR_DAYS,
+                    )
                     load_check = prepare_next_load_check(run, dataset, result)
                     history = save_forecast_run(run, values, load_check=load_check)
                     try:

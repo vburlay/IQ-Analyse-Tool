@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 
 from pack.data_access import (
+    SAP_DAYS,
     load_anchor_cohort_case_data,
     load_anchor_cohort_weekly_data,
 )
@@ -17,13 +18,14 @@ def prepare_anchor_forecast_plot_dataset(
     *,
     exclude_followup_reasons: bool = False,
     result_code: str = "all",
+    days_method: str = SAP_DAYS,
 ) -> pd.DataFrame:
     """Build a cumulative series for unique anchor-overlap cases by Ladedatum."""
     if not sachverhalt:
         return pd.DataFrame()
 
     df = load_anchor_cohort_weekly_data(
-        str(sachverhalt), anchor_year, exclude_followup_reasons=exclude_followup_reasons, result_code=result_code,
+        str(sachverhalt), anchor_year, exclude_followup_reasons=exclude_followup_reasons, result_code=result_code, days_method=days_method,
     )
     if df.empty:
         return df

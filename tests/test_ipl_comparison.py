@@ -1,3 +1,4 @@
+from datetime import date, timedelta
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,11 +22,12 @@ class IplComparisonTests(unittest.TestCase):
         self.older, self.newer = "2026-11-16", "2026-11-23"
         rows = []
 
-        def add(key, ipl, days, *, elad="2026-11-02", sv="000", duplicate=False, anchor_end="2026-12-31"):
+        def add(key, ipl, days, *, elad="2026-11-02", sv="000", duplicate=False, anchor_end=None):
             row = dict.fromkeys(RAW_BESTAND_COLUMNS)
             row.update({
                 "/B99/S_BWPKKD": key, "/BIC/YBWRIPL": ipl.replace("-", ""), "/BIC/YBWRELAD": elad,
-                "/BIC/YBWRAVON": "2025-01-01", "/BIC/YBWRABIS": anchor_end,
+                "/BIC/YBWRAVON": "2025-01-01",
+                "/BIC/YBWRABIS": anchor_end or (date(2026, 1, 1) + timedelta(days=days - 1)).isoformat(),
                 "/BIC/YBWRFTAGE": str(days), "/BIC/YBWRSV": sv,
             })
             rows.extend([row, row] if duplicate else [row])
@@ -98,7 +100,10 @@ class IplComparisonTests(unittest.TestCase):
         self.assertEqual(len(cases), 1)
         row = cases.iloc[0]
         self.assertEqual((row.old_sv, row.new_sv), ("01a", "01a"))
-        self.assertEqual((row.old_days, row.new_days, row.delta), (317, 30, -317))
+        self.assertEqual((row.old_days, row.new_days, row.delta), (317, 0, -317))
+        evidence = load_ipl_case_records(self.older, self.newer, row.case_key, year=2026)
+        self.assertEqual(evidence["/BIC/YBWRFTAGE"].tolist(), ["317", "30"])
+        self.assertEqual(evidence["ftag"].tolist(), [317, 0])
         self.assertTrue(row.old_in_scope)
         self.assertFalse(row.new_in_scope)
         summary = summarize_ipl_comparison(self.older, self.newer, "01a", 2026)

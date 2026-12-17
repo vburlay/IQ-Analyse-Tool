@@ -6,6 +6,7 @@ import dash_ag_grid as dag
 import plotly.graph_objects as go
 from dash import html, dcc
 
+from pack.data_access import FTAG_LABEL
 from pack.config import ANALYSIS_START_YEAR, RAW_BESTAND_DISPLAY_COLUMNS
 from pack.ui.styles import *
 from pack.ui.components import (
@@ -163,14 +164,15 @@ def monitoring_chart_labels(year, date_basis):
     if date_basis == "anchor":
         selected_year = int(year) if year is not None else date.today().year
         return (
-            f"Lückentage im Ankerjahr {selected_year} nach Woche der ersten Ladung",
-            "Alle archivierten SAP-Datensätze, deren Ankerzeitraum das gewählte Jahr überschneidet. "
-            "Das erste Ladedatum kann außerhalb des Ankerjahres liegen. Die Wochenwerte sind nicht kumuliert.",
+            f"Berechnete Lückentage im Ankerjahr {selected_year}",
+            "Je Datensatz zählen die Kalendertage des Ankerzeitraums im gewählten Jahr. "
+            "Gruppierung nach Woche der ersten Ladung.",
         )
+    selected_year = int(year) if year is not None else date.today().year
     return (
-        "Lückentage nach Woche der ersten Ladung",
-        "Je Woche werden alle archivierten SAP-Datensätze mit diesem ersten Ladedatum summiert. "
-        "Wochenwerte, nicht kumuliert. Wochen ohne Datensätze erscheinen als Lücken in der Linie.",
+        f"Berechnete Lückentage im Jahr {selected_year} nach Woche der ersten Ladung",
+        "Je Datensatz zählen die Kalendertage des Ankerzeitraums im gewählten Jahr. "
+        "Wochen ohne Datensätze erscheinen als Lücken in der Linie.",
     )
 
 
@@ -363,8 +365,11 @@ def render_monitoring_tab():
                         html.Div([
                             dag.AgGrid(
                                 id="monitoring-dso-grid", rowData=[],
-                                columnDefs=[{"headerName": column, "field": column, "width": 190}
-                                            for column in RAW_BESTAND_DISPLAY_COLUMNS],
+                                columnDefs=[
+                                    {"headerName": FTAG_LABEL, "field": "ftag", "width": 235},
+                                    *({"headerName": column, "field": column, "width": 190}
+                                      for column in RAW_BESTAND_DISPLAY_COLUMNS),
+                                ],
                                 defaultColDef={"resizable": True, "sortable": False, "filter": "agTextColumnFilter",
                                                "floatingFilter": True, "cellDataType": False},
                                 style={"height": "420px", "marginTop": "12px"},

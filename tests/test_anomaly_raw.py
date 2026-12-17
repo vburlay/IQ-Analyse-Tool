@@ -10,6 +10,7 @@ from dash import Dash
 
 from pack.config import CASE_KEY_COLUMNS, RAW_BESTAND_COLUMNS
 from pack.data_access import (
+    ANCHOR_YEAR_DAYS, anchor_ftag_sql,
     load_anchor_cohort_weekly_data, load_anchor_year_diagnostics, load_anomaly_raw_records,
     load_forecast_actual_totals, load_anchor_cohort_case_data, load_current_forecast_actual_records,
 )
@@ -41,6 +42,39 @@ class AnomalyRawTests(unittest.TestCase):
         with duckdb.connect(self.path) as connection:
             connection.register("source", frame)
             connection.execute("CREATE OR REPLACE TABLE raw_bestand AS SELECT * FROM source")
+
+    def test_ftag_calendar_boundaries(self):
+        periods = [
+            (2025, "2025-01-01", "2025-05-31", 151),
+            (2025, "2024-12-01", "2025-05-31", 151),
+            (2025, "2025-01-01", "2026-01-31", 365),
+            (2025, "2015-04-01", "9999-12-31", 365),
+            (2025, "2025-07-01", "9999-12-31", 184),
+            (2025, "2025-06-15", "2025-06-15", 1),
+            (2025, "2026-01-01", "9999-12-31", 0),
+            (2024, "2024-01-01", "9999-12-31", 366),
+        ]
+        with duckdb.connect() as connection:
+            for year, start, end, expected in periods:
+                with self.subTest(year=year, start=start, end=end):
+                    result = connection.execute(
+                        f'SELECT {anchor_ftag_sql(year)} FROM (SELECT ? AS "/BIC/YBWRAVON", ? AS "/BIC/YBWRABIS")',
+                        [start, end],
+                    ).fetchone()
+                    self.assertEqual(result, (expected,))
+
+    def test_open_anchor_ftag_matches_forecast_and_dso(self):
+        period = ("2025-07-14", "2025-07-21")
+        self.write([{**self.row, "/BIC/YBWRAVON": "2015-04-01",
+                     "/BIC/YBWRABIS": "9999-12-31", "/BIC/YBWRFTAGE": "484"}])
+        weekly = load_anchor_cohort_weekly_data("01a", 2025, days_method=ANCHOR_YEAR_DAYS)
+        cases = load_anchor_cohort_case_data("01a", 2025, days_method=ANCHOR_YEAR_DAYS)
+        raw = load_current_forecast_actual_records(*period, 2025, "01a", days_method=ANCHOR_YEAR_DAYS)
+        self.assertEqual((weekly.TAGEN.sum(), cases.lueckentage.sum(), raw.ftag.sum()), (365, 365, 365))
+        self.assertEqual(raw["/BIC/YBWRFTAGE"].tolist(), ["484"])
+        self.assertEqual(load_forecast_actual_totals([period], 2025, "01a", days_method=ANCHOR_YEAR_DAYS),
+                         {period: (1, 365)})
+        self.assertEqual(load_forecast_actual_totals([period], 2025, "01a"), {period: (1, 484)})
 
     def test_offen_uses_only_the_latest_result_code(self):
         older_open = {**self.row, "/BIC/YBWRIPL": "20250720", "/BIC/YBWRERGBN": "001"}

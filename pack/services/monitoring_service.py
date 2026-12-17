@@ -7,6 +7,7 @@ import pandas as pd
 from pack.config import CASE_KEY_COLUMNS, EURO_PER_LUECKENTAG, RAW_BESTAND_COLUMNS
 from pack.data_access import (
     ANCHOR_YEAR_OVERLAP_SQL,
+    anchor_ftag_sql,
     duck_query_df,
     get_latest_elad_value,
     get_latest_ipl_value,
@@ -77,12 +78,11 @@ def get_monitoring_chart_data(
         chart["Vollstaendige_Woche"] = chart["Kalendertage"].eq(7)
         return chart.rename_axis("x").reset_index()
     if date_basis == "ipl":
-        df = load_raw_weekly_data("all")
+        df = load_raw_weekly_data(selected_year)
         if df.empty:
             return pd.DataFrame(
                 columns=["x", "TAGEN", "DATENSAETZE", "ERGEBNISSE", "Kalendertage", "Vollstaendige_Woche"]
             )
-        df = df[df["IPL_dt"].dt.year == selected_year].copy()
         df = df.rename(columns={"IPL_dt": "x"})
         df["Kalendertage"] = 7
         df["Vollstaendige_Woche"] = True
@@ -94,7 +94,7 @@ def get_monitoring_chart_data(
         f'''
         SELECT
             MIN(CAST("/BIC/YBWRELAD" AS DATE)) AS x,
-            SUM(TRY_CAST("/BIC/YBWRFTAGE" AS DOUBLE)) AS TAGEN,
+            SUM({anchor_ftag_sql(selected_year)}) AS TAGEN,
             COUNT(DISTINCT CAST("/BIC/YBWRELAD" AS DATE)) AS Kalendertage
         FROM "{source}"
         WHERE {date_filter}
@@ -162,12 +162,8 @@ def get_monitoring_source_rows(year, date_basis, sachverhalt, field="SV"):
     elif field not in ("SV", "Potential", "Ertragsanteil", "Potential_x_Ertragsanteil",
                       "Potential_x_Ertragsanteil-Euro"):
         raise ValueError("Unbekannte Spalte der Kreuztabelle")
-    if field != "SV":
-        placeholders = ", ".join("?" for _ in RESULT_LABELS)
-        date_filter += f' AND "/BIC/YBWRSV" IS NOT NULL AND {result} IN ({placeholders})'
-        params.extend(RESULT_LABELS)
     columns = ", ".join(f'"{column}"' for column in RAW_BESTAND_COLUMNS)
-    day_projection = ', TRY_CAST("/BIC/YBWRFTAGE" AS BIGINT) AS days' if field != "SV" else ""
+    day_projection = f", {anchor_ftag_sql(year)} AS days"
     source = monitoring_archive_table()
     return duck_query_df(
         f'SELECT {columns}{day_projection} FROM "{source}" WHERE {date_filter}',
@@ -194,18 +190,16 @@ def anchor_dso_cell_rows(year, sachverhalt, field):
 def get_monitoring_dso_page(year, date_basis, sachverhalt, page, filters=None, *,
                             page_size=DSO_PAGE_SIZE, field="SV"):
     source = get_monitoring_source_rows(year, date_basis, sachverhalt, field)
-    total_days = (
-        pd.to_numeric(source["/BIC/YBWRFTAGE"], errors="coerce").sum()
-        if field == "SV" else round(source["days"].sum())
-    )
+    total_days = round(source["days"].sum())
 
     def date_label(value):
         parsed = parse_source_date(value)
         return parsed.strftime("%d.%m.%Y") if parsed else value
 
+    source = source.assign(ftag=source["days"])
     visible = source
     for column, model in (filters or {}).items():
-        if column not in RAW_BESTAND_COLUMNS:
+        if column not in RAW_BESTAND_COLUMNS and column != "ftag":
             raise ValueError("Ungültige Filterspalte")
         values = visible[column]
         if column in DISPLAY_DATES:
@@ -214,7 +208,8 @@ def get_monitoring_dso_page(year, date_basis, sachverhalt, page, filters=None, *
     pages = max(1, (len(visible) + page_size - 1) // page_size)
     page = pages - 1 if page is None else min(max(page, 0), pages - 1)
     visible = visible.sort_values([*CASE_KEY_COLUMNS, "/BIC/YBWRIPL"], kind="stable")
-    batch = visible.iloc[page * page_size:(page + 1) * page_size][list(RAW_BESTAND_COLUMNS)].copy()
+    columns = [*RAW_BESTAND_COLUMNS, "ftag"]
+    batch = visible.iloc[page * page_size:(page + 1) * page_size][columns].copy()
     for column in DISPLAY_DATES:
         batch[column] = batch[column].map(date_label)
     records = json.loads(batch.to_json(orient="records", date_format="iso"))
@@ -239,7 +234,7 @@ def get_monitoring_grid_data(
             SELECT
                 CAST("/BIC/YBWRSV" AS VARCHAR) AS SV,
                 CAST("/BIC/YBWRERGBN" AS VARCHAR) AS Ergebnis,
-                SUM(TRY_CAST("/BIC/YBWRFTAGE" AS BIGINT)) AS Lueckentage
+                SUM({anchor_ftag_sql(selected_year)}) AS Lueckentage
             FROM "{source}"
             WHERE {date_filter}
             GROUP BY 1, 2
@@ -248,10 +243,10 @@ def get_monitoring_grid_data(
             date_params,
         )
 
-    return monitoring_pivot(aggregated, date_basis)
+    return monitoring_pivot(aggregated)
 
 
-def monitoring_pivot(aggregated, date_basis):
+def monitoring_pivot(aggregated):
     category_columns = [
         "FIM erfasst",
         "Fami erfasst",
@@ -267,13 +262,10 @@ def monitoring_pivot(aggregated, date_basis):
         return [], []
 
     aggregated["Ergebnisschlüssel"] = aggregated["Ergebnis"].map(RESULT_LABELS)
-    if date_basis == "anchor":
-        aggregated["SV"] = aggregated["SV"].fillna("(leer)")
-        if aggregated["Ergebnisschlüssel"].isna().any():
-            category_columns.append(OTHER_RESULTS)
-            aggregated["Ergebnisschlüssel"] = aggregated["Ergebnisschlüssel"].fillna(OTHER_RESULTS)
-    else:
-        aggregated = aggregated.dropna(subset=["Ergebnisschlüssel"])
+    aggregated["SV"] = aggregated["SV"].fillna("(leer)")
+    if aggregated["Ergebnisschlüssel"].isna().any():
+        category_columns.append(OTHER_RESULTS)
+        aggregated["Ergebnisschlüssel"] = aggregated["Ergebnisschlüssel"].fillna(OTHER_RESULTS)
     pivot = aggregated.pivot_table(
         index="SV",
         columns="Ergebnisschlüssel",

@@ -78,14 +78,6 @@ class QualityReport:
         for check in common_checks:
             common = common | self.masks[check].loc[self.source.index].to_numpy()
 
-        day_issues = common.copy()
-        for check in ("days_invalid", "days_negative", "days_fractional"):
-            day_issues |= self.masks[check].loc[self.source.index].to_numpy()
-        day_values = pd.to_numeric(self.source["/BIC/YBWRFTAGE"], errors="coerce")
-        day_weights = day_values.abs().replace([float("inf"), float("-inf")], 0).fillna(0)
-        total_weight = day_weights.sum()
-        day_share = day_weights.loc[day_issues].sum() / total_weight if total_weight else 0
-
         ipls = self.dates[DATES[3]].dropna()
         weeks = {value - timedelta(days=value.weekday()) for value in ipls
                  if value >= date(ANALYSIS_START_YEAR, 1, 1)}
@@ -95,16 +87,11 @@ class QualityReport:
                             if check["id"] == "hana_reconciliation"), None)
         hana = {"Bestätigt": "passed", "Nicht bestanden": "failed"}.get(hana_status, "pending")
         results = []
-        for metric, issue_rows, amount_share in (
-            ("Fälle", common, 0), ("Lückentage", day_issues, day_share)
-        ):
-            row_share = issue_rows.mean() if len(issue_rows) else 1
-            impact = max(row_share, amount_share)
-            quality = "passed" if impact <= 0.05 else "failed" if impact >= 0.20 else "pending"
+        for metric in ("Fälle", "Lückentage"):
+            row_share = common.mean() if len(common) else 1
+            quality = "passed" if row_share <= 0.05 else "failed" if row_share >= 0.20 else "pending"
             backtest = {True: "passed", False: "failed"}.get((backtest_results or {}).get(metric), "pending")
             quality_detail = f"{row_share:.1%} betroffene Zeilen"
-            if metric == "Lückentage":
-                quality_detail += f", {amount_share:.1%} des absoluten Tagesvolumens dieser Rohdaten"
             criteria = [
                 ("Datenqualität", quality, quality_detail.replace(".", ",") + " · bis 5 % erfüllt, ab 20 % kritisch"),
                 ("IPL-Historie", "passed" if len(weeks) >= history_weeks else "failed",
@@ -244,18 +231,18 @@ def build_quality_report(source, year="all", sachverhalt="all", hana_controls=No
         add(identifier, label, "Fehler", mask, impact, [left, right])
     numeric = pd.to_numeric(source["/BIC/YBWRFTAGE"], errors="coerce")
     import numpy as np
-    add("days_invalid", "Fehlende / nicht endliche Lückentage", "Fehler",
-        numeric.isna() | ~np.isfinite(numeric), "Die Summe der Lückentage ist nicht verlässlich.", ["/BIC/YBWRFTAGE"])
-    add("days_negative", "Negative Lückentage", "Prüfen", numeric.lt(0),
+    add("days_invalid", "Fehlende / nicht endliche SAP-Lückentage", "Fehler",
+        numeric.isna() | ~np.isfinite(numeric), "Die Kontrollsumme der SAP-Lückentage ist nicht verlässlich.", ["/BIC/YBWRFTAGE"])
+    add("days_negative", "Negative SAP-Lückentage", "Prüfen", numeric.lt(0),
         "Korrektur oder fehlerhafter Wert? Fachliche Bedeutung prüfen.", ["/BIC/YBWRFTAGE"])
-    add("days_fractional", "Nicht ganzzahlige Lückentage", "Prüfen", numeric.mod(1).ne(0) & numeric.notna(),
+    add("days_fractional", "Nicht ganzzahlige SAP-Lückentage", "Prüfen", numeric.mod(1).ne(0) & numeric.notna(),
         "Tagesdefinition und Rundung prüfen.", ["/BIC/YBWRFTAGE"])
     for identifier, column, label, severity, impact in [
         ("load_conflict", DATES[2], "Mehrere erste Ladedaten je Fall", "Prüfen",
          "Die Zuordnung zu einer Woche ist mehrdeutig. Frühere Versionen werden zum Vergleich herangezogen."),
         ("end_change", DATES[1], "Geändertes Ankerende je Fall", "Information", "Kann die Kohortenzuordnung verändern; Änderung kann fachlich korrekt sein."),
         ("sv_change", "/BIC/YBWRSV", "Geänderter Sachverhalt je Fall", "Information", "Ein Fall ist in verschiedenen Datenständen unterschiedlichen Sachverhalten zugeordnet."),
-        ("days_change", "/BIC/YBWRFTAGE", "Geänderte Lückentage je Fall", "Information", "Historische Rückprüfung benötigt den damals bekannten Datenstand."),
+        ("days_change", "/BIC/YBWRFTAGE", "Geänderte SAP-Lückentage je Fall", "Information", "Historische Rückprüfung benötigt den damals bekannten Datenstand."),
     ]:
         values = dates[column] if column in dates else source[column]
         counts = values.groupby(groups, dropna=False).transform("nunique")

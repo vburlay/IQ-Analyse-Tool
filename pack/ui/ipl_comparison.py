@@ -7,6 +7,7 @@ import logging
 from dash import Input, Output, State, ctx, dcc, html, no_update
 import plotly.graph_objects as go
 
+from pack.data_access import FTAG_LABEL
 from pack.config import RAW_BESTAND_DISPLAY_COLUMNS
 from pack.services.ipl_comparison_service import (
     CATEGORIES, list_ipl_dates, load_ipl_case_records, load_ipl_comparison_page,
@@ -278,17 +279,19 @@ def register_ipl_comparison_callbacks(app):
         if not key:
             return None
         try:
-            older, newer, *_ = result["scope"]
-            raw = load_ipl_case_records(older, newer, key)
+            older, newer, _, year = result["scope"]
+            raw = load_ipl_case_records(older, newer, key, year=year)
             if raw.empty:
                 return "Für diesen Fall sind keine Rohdatensätze vorhanden."
             records = format_forecast_raw_records(raw)
             summaries = []
             for label, value in (("Älterer IPL", older), ("Neuerer IPL", newer)):
                 matching = [row for row in records if row["/BIC/YBWRIPL"] == _date(value)]
-                days = matching[0]["/BIC/YBWRFTAGE"] if len(matching) == 1 else "—"
+                days_field = "ftag"
+                days = matching[0][days_field] if len(matching) == 1 else "—"
                 summaries.append(html.P(f"{label} {_date(value)} · {len(matching)} Datensätze · {days} Lückentage"))
             columns = [{"headerName": field, "field": field, "minWidth": 155} for field in RAW_BESTAND_DISPLAY_COLUMNS]
+            columns.append({"headerName": FTAG_LABEL, "field": "ftag", "minWidth": 225})
             grid = make_grid("ipl-compare-raw", records, columns, auto_height=True)
             grid.dashGridOptions["animateRows"] = False
             return html.Div([html.H4("Bestand DSO"), *summaries, grid])

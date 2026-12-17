@@ -35,6 +35,26 @@ ANCHOR_YEAR_OVERLAP_SQL = '''CAST("/BIC/YBWRAVON" AS DATE) <= CAST(? AS DATE)
                              AND CAST("/BIC/YBWRABIS" AS DATE) >= CAST(? AS DATE)'''
 
 
+SAP_DAYS = "sap"
+ANCHOR_YEAR_DAYS = "ankerjahr"
+FTAG_LABEL = "Lückentage im Ankerjahr (berechnet)"
+SAP_DAYS_COLUMN = "/BIC/YBWRFTAGE"
+
+
+def anchor_ftag_sql(year):
+    year = int(year)
+    start = 'TRY_CAST("/BIC/YBWRAVON" AS DATE)'
+    end = 'TRY_CAST("/BIC/YBWRABIS" AS DATE)'
+    return f"""CASE WHEN {start} IS NOT NULL AND {end} IS NOT NULL THEN
+        GREATEST(0, DATE_DIFF('day', GREATEST({start}, DATE '{year:04d}-01-01'),
+                              LEAST({end}, DATE '{year:04d}-12-31')) + 1)
+    END"""
+
+
+def forecast_days_column(days_method):
+    return "ftag" if days_method == ANCHOR_YEAR_DAYS else SAP_DAYS_COLUMN
+
+
 @contextmanager
 def database_connection(*, read_only=False, path=None):
     with DATABASE_LOCK, duckdb.connect(path or DB_PATH, read_only=read_only) as connection:
@@ -75,18 +95,19 @@ def monitoring_archive_table():
     return TABLE_IPL_HISTORY if exists else TABLE_RAW
 
 
-def load_raw_weekly_data(sachverhalt: str = "all") -> pd.DataFrame:
-    """Aggregate the row count and Lückentage by IPL for one Sachverhalt or for all values."""
+def load_raw_weekly_data(year: int, sachverhalt: str = "all") -> pd.DataFrame:
+    """Aggregate the row count and Lückentage by IPL in the selected year."""
     selected = str(sachverhalt or "all")
     sql = f"""
     WITH result_counts AS (
         SELECT
             STRFTIME(STRPTIME(CAST("/BIC/YBWRIPL" AS VARCHAR), '%Y%m%d'), '%Y-%m-%d') AS IPL,
             COALESCE(TRIM(CAST("/BIC/YBWRERGBN" AS VARCHAR)), '') AS result_code,
-            SUM(TRY_CAST("/BIC/YBWRFTAGE" AS DOUBLE)) AS days,
+            SUM({anchor_ftag_sql(year)}) AS days,
             COUNT(*) AS records
         FROM {monitoring_archive_table()}
         WHERE (? = 'all' OR CAST("/BIC/YBWRSV" AS VARCHAR) = ?)
+          AND CAST("/BIC/YBWRIPL" AS VARCHAR) BETWEEN ? AND ?
         GROUP BY IPL, result_code
     )
     SELECT IPL, SUM(days) AS TAGEN, SUM(records)::BIGINT AS DATENSAETZE,
@@ -95,7 +116,7 @@ def load_raw_weekly_data(sachverhalt: str = "all") -> pd.DataFrame:
     GROUP BY IPL
     ORDER BY 1
     """
-    df = duck_query_df(sql, [selected, selected])
+    df = duck_query_df(sql, [selected, selected, f"{year:04d}0101", f"{year:04d}1231"])
 
     if df.empty:
         return df
@@ -117,7 +138,7 @@ def load_anchor_monitoring_cases(year: int, *, raw: bool = False) -> pd.DataFram
             CAST("/BIC/YBWRELAD" AS DATE) AS first_load,
             CAST("/BIC/YBWRSV" AS VARCHAR) AS SV,
             CAST("/BIC/YBWRERGBN" AS VARCHAR) AS Ergebnis,
-            TRY_CAST("/BIC/YBWRFTAGE" AS DOUBLE) AS days
+            {anchor_ftag_sql(year)} AS days
         FROM "{source}"
         WHERE {ANCHOR_YEAR_OVERLAP_SQL}
         ''',
@@ -131,6 +152,7 @@ def load_anchor_cohort_weekly_data(
     *,
     exclude_followup_reasons: bool = False,
     result_code: str = "all",
+    days_method: str = SAP_DAYS,
     connection=None,
 ) -> pd.DataFrame:
     """Load unique anchor-overlap cases grouped by their erstes Ladedatum."""
@@ -166,6 +188,8 @@ def load_anchor_cohort_weekly_data(
         result_filter = "AND ARG_MAX(COALESCE(TRIM(Ergebnis), ''), ipl_datum) = ?"
         params.append(result_code)
 
+    days_sql = (anchor_ftag_sql(anchor_year) if days_method == ANCHOR_YEAR_DAYS
+                else 'TRY_CAST("/BIC/YBWRFTAGE" AS DOUBLE)')
     sql = f'''
     WITH selected AS (
         SELECT
@@ -173,7 +197,7 @@ def load_anchor_cohort_weekly_data(
             CAST("/BIC/YBWRAVON" AS DATE) AS ankerbeginn,
             {CASE_EXTRA_KEY_SELECT},
             CAST("/BIC/YBWRELAD" AS DATE) AS erstes_ladedatum,
-            TRY_CAST("/BIC/YBWRFTAGE" AS DOUBLE) AS lueckentage,
+            {days_sql} AS lueckentage,
             STRPTIME(CAST("/BIC/YBWRIPL" AS VARCHAR), '%Y%m%d') AS ipl_datum
             , CAST("/BIC/YBWRERGBN" AS VARCHAR) AS Ergebnis
             {reason_select}
@@ -223,6 +247,7 @@ def load_anchor_cohort_case_data(
     *,
     exclude_followup_reasons: bool = False,
     result_code: str = "all",
+    days_method: str = SAP_DAYS,
 ) -> pd.DataFrame:
     """Return one latest record per selected case for diagnostics."""
     selected_sachverhalt = str(sachverhalt or "all")
@@ -250,6 +275,8 @@ def load_anchor_cohort_case_data(
         result_filter = "AND ARG_MAX(COALESCE(TRIM(Ergebnis), ''), ipl_datum) = ?"
         params.append(result_code)
 
+    days_sql = (anchor_ftag_sql(anchor_year) if days_method == ANCHOR_YEAR_DAYS
+                else 'TRY_CAST("/BIC/YBWRFTAGE" AS DOUBLE)')
     sql = f'''
     WITH selected AS (
         SELECT
@@ -257,7 +284,7 @@ def load_anchor_cohort_case_data(
             CAST("/BIC/YBWRAVON" AS DATE) AS ankerbeginn,
             {CASE_EXTRA_KEY_SELECT},
             CAST("/BIC/YBWRELAD" AS DATE) AS erstes_ladedatum,
-            TRY_CAST("/BIC/YBWRFTAGE" AS DOUBLE) AS lueckentage,
+            {days_sql} AS lueckentage,
             STRPTIME(CAST("/BIC/YBWRIPL" AS VARCHAR), '%Y%m%d') AS ipl_datum
             , CAST("/BIC/YBWRERGBN" AS VARCHAR) AS Ergebnis
             {reason_select}
@@ -365,7 +392,7 @@ def get_latest_ipl_value() -> str:
 
 
 def load_anomaly_raw_records(
-    week, anchor_year, sachverhalt, expected_cases, expected_days, *, exclude_followup_reasons=False, result_code="all",
+    week, anchor_year, sachverhalt, expected_cases, expected_days, *, exclude_followup_reasons=False, result_code="all", days_method=SAP_DAYS,
 ):
     """Return unaggregated latest source records matching the selected weekly cohort.
 
@@ -377,17 +404,17 @@ def load_anomaly_raw_records(
         raise ValueError("Die ausgewählte Anomalie muss eine Kalenderwoche bezeichnen.")
     return load_forecast_actual_records(
         week_start, week_start + pd.Timedelta(days=7), anchor_year, sachverhalt,
-        expected_cases, expected_days, exclude_followup_reasons=exclude_followup_reasons, result_code=result_code,
+        expected_cases, expected_days, exclude_followup_reasons=exclude_followup_reasons, result_code=result_code, days_method=days_method,
     )
 
 
 def load_forecast_actual_records(
-    start, end, anchor_year, sachverhalt, expected_cases, expected_days, *, exclude_followup_reasons=False, result_code="all",
+    start, end, anchor_year, sachverhalt, expected_cases, expected_days, *, exclude_followup_reasons=False, result_code="all", days_method=SAP_DAYS,
 ):
     result = load_current_forecast_actual_records(
-        start, end, anchor_year, sachverhalt, exclude_followup_reasons=exclude_followup_reasons, result_code=result_code,
+        start, end, anchor_year, sachverhalt, exclude_followup_reasons=exclude_followup_reasons, result_code=result_code, days_method=days_method,
     )
-    days = pd.to_numeric(result["/BIC/YBWRFTAGE"], errors="raise").sum()
+    days = pd.to_numeric(result[forecast_days_column(days_method)], errors="raise").sum()
     if len(result) != int(expected_cases) or abs(float(days) - float(expected_days)) > 0.001:
         raise ValueError(
             "Rohdaten und ausgewählter Istwert stimmen nicht überein. "
@@ -396,17 +423,17 @@ def load_forecast_actual_records(
     return result
 
 
-def load_current_forecast_actual_records(start, end, anchor_year, sachverhalt, *, exclude_followup_reasons=False, result_code="all"):
-    source = _load_forecast_actual_source(anchor_year, sachverhalt)
+def load_current_forecast_actual_records(start, end, anchor_year, sachverhalt, *, exclude_followup_reasons=False, result_code="all", days_method=SAP_DAYS):
+    source = _load_forecast_actual_source(anchor_year, sachverhalt, days_method)
     in_period = source["_load"].lt(pd.Timestamp(end))
     if start is not None:
         in_period &= source["_load"].ge(pd.Timestamp(start))
-    return _forecast_actual_records(source.loc[in_period], exclude_followup_reasons, result_code)
+    return _forecast_actual_records(source.loc[in_period], exclude_followup_reasons, result_code, days_method)
 
 
-def load_forecast_actual_totals(periods, anchor_year, sachverhalt, *, exclude_followup_reasons=False, result_code="all"):
+def load_forecast_actual_totals(periods, anchor_year, sachverhalt, *, exclude_followup_reasons=False, result_code="all", days_method=SAP_DAYS):
     """Summarize the same source records used by Bestand DSO for each period."""
-    source = _load_forecast_actual_source(anchor_year, sachverhalt).sort_values("_load", kind="stable")
+    source = _load_forecast_actual_source(anchor_year, sachverhalt, days_method).sort_values("_load", kind="stable")
     dates = source["_load"]
     totals = {}
     for start, end in periods:
@@ -418,9 +445,9 @@ def load_forecast_actual_totals(periods, anchor_year, sachverhalt, *, exclude_fo
             last = dates.searchsorted(end_date)
             if first >= last:
                 continue
-            records = _forecast_actual_records(source.iloc[first:last], exclude_followup_reasons, result_code)
+            records = _forecast_actual_records(source.iloc[first:last], exclude_followup_reasons, result_code, days_method)
             if not records.empty:
-                days = pd.to_numeric(records["/BIC/YBWRFTAGE"], errors="raise").sum()
+                days = pd.to_numeric(records[forecast_days_column(days_method)], errors="raise").sum()
                 totals[start, end] = (len(records), days)
         except ValueError:
             # Bestand DSO reports invalid or ambiguous records for this period.
@@ -428,7 +455,7 @@ def load_forecast_actual_totals(periods, anchor_year, sachverhalt, *, exclude_fo
     return totals
 
 
-def _load_forecast_actual_source(anchor_year, sachverhalt):
+def _load_forecast_actual_source(anchor_year, sachverhalt, days_method):
     from pack.config import RAW_BESTAND_COLUMNS
 
     params = []
@@ -447,6 +474,8 @@ def _load_forecast_actual_source(anchor_year, sachverhalt):
         filters.append('CAST("/BIC/YBWRABIS" AS DATE) >= CAST(? AS DATE)')
         params.append(f"{ANALYSIS_START_YEAR}-01-01")
     columns = ", ".join(f'"{column}"' for column in RAW_BESTAND_COLUMNS)
+    if days_method == ANCHOR_YEAR_DAYS:
+        columns += f", {anchor_ftag_sql(anchor_year)} AS ftag"
     where = " AND ".join(filters) or "TRUE"
     source = duck_query_df(f'SELECT {columns} FROM {TABLE_RAW} WHERE {where}', params)
     keys = list(CASE_KEY_COLUMNS)
@@ -472,7 +501,7 @@ def _load_forecast_actual_source(anchor_year, sachverhalt):
     return source
 
 
-def _forecast_actual_records(cohort, exclude_followup_reasons, result_code):
+def _forecast_actual_records(cohort, exclude_followup_reasons, result_code, days_method):
     from pack.config import RAW_BESTAND_COLUMNS
 
     if cohort["_load_counts"].gt(1).any():
@@ -482,7 +511,10 @@ def _forecast_actual_records(cohort, exclude_followup_reasons, result_code):
             "Mehrere unterschiedliche Rohdatensätze im letzten IPL je Fall. "
             "Für eine eindeutige Auswahl fehlt ein zusätzlicher Quellschlüssel."
         )
-    result = cohort.loc[:, list(RAW_BESTAND_COLUMNS)]
+    columns = list(RAW_BESTAND_COLUMNS)
+    if days_method == ANCHOR_YEAR_DAYS:
+        columns.append("ftag")
+    result = cohort.loc[:, columns]
     if exclude_followup_reasons:
         reasons = result["/BIC/YBWRWVGRD"].astype("string").str.strip()
         result = result.loc[~reasons.isin(EXCLUDED_FORECAST_REASONS)]
