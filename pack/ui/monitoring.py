@@ -64,12 +64,10 @@ def build_monitoring_main_fig(
             customdata=list(zip(
                 period_start.dt.strftime("%d.%m.%Y"),
                 period_end.dt.strftime("%d.%m.%Y"),
-                plot_df["Kalendertage"],
             )),
             hovertemplate=(
                 "Zeitraum: %{customdata[0]} – %{customdata[1]}<br>"
-                "<b>Lückentage: %{y:,.0f}</b><br>"
-                "Tage mit erstmals geladenen Datensätzen: %{customdata[2]}"
+                "<b>Lückentage: %{y:,.0f}</b>"
                 "<extra></extra>"
             ),
         )

@@ -37,7 +37,6 @@ def forecast_detail_grid_data(runs, current_run_id=None):
             "run_id": run.run_id,
             "is_current": run.run_id == current_run_id,
             "BerechnetAm": run.created_at.isoformat(sep=" ", timespec="seconds"),
-            "Datenstand": run.data_cutoff.strftime("%d.%m.%Y"),
             "Stichtag": run.stichtag.strftime("%d.%m.%Y"),
             "Ankerjahr": "all" if run.ankerjahr == ALL_ANCHOR_YEARS else str(run.ankerjahr),
             "Sachverhalt": run.sachverhalt,
@@ -60,7 +59,6 @@ def forecast_detail_grid_data(runs, current_run_id=None):
              "headerClass": "header-datenstand", "cellDataType": "text"}
             for label, field, width in (
                 ("Berechnet am", "BerechnetAm", 185),
-                ("Datenstand", "Datenstand", 145),
                 ("Stichtag", "Stichtag", 125),
                 ("Ankerjahr", "Ankerjahr", 110),
                 ("Sachverhalt", "Sachverhalt", 125),
