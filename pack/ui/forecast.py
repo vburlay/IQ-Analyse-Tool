@@ -354,9 +354,6 @@ def forecast_value_history_rows(history, current_run_id=None, *, comparisons=Non
                 "exclude_followup_reasons": exclude_reasons,
                 "result_code": snapshot.get("result_code", "all"),
                 "days_method": snapshot.get("days_method", SAP_DAYS),
-                "days_method_label": (
-                    FTAG_LABEL if snapshot.get("days_method") == ANCHOR_YEAR_DAYS else "Lückentage aus SAP"
-                ),
                 "result_label": "offen" if snapshot.get("result_code") == "001" else "all",
                 "actual_differences": comparisons.get(run_id, {}).get(row["id"], {}),
             })
@@ -393,9 +390,8 @@ def forecast_values_panel(saved_history=()):
          **({"sort": "desc", "sortIndex": 0} if field == "calculated" else {})}
         for field, label, width in (
             ("week", "Woche", 250), ("calculated", "Berechnet am", 170), ("status", "Status", 100),
-            ("year", "Ankerjahr", 110), ("sv", "Sachverhalt", 125), ("origin", "Quelle", 145),
+            ("year", "Ankerjahr", 110), ("sv", "Sachverhalt", 125),
             ("result_label", "Ergebnisschlüssel", 165),
-            ("days_method_label", "Tagesgrundlage", 220),
         )
     ]
     column_defs = [
