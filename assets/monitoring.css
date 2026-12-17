@@ -922,3 +922,43 @@
 .ipl-compare-summary p {
     margin: 4px 0;
 }
+
+.monitoring-ipl-tooltip {
+    width: min(390px, calc(100vw - 56px));
+    white-space: normal;
+}
+
+.monitoring-ipl-breakdown {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    margin-top: 8px;
+}
+
+.monitoring-ipl-pie {
+    flex: 0 0 84px;
+    aspect-ratio: 1;
+    border-radius: 50%;
+}
+
+.monitoring-ipl-legend {
+    flex: 1 1 180px;
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+
+.monitoring-ipl-legend li {
+    display: grid;
+    grid-template-columns: 9px minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 6px;
+    padding: 2px 0;
+}
+
+.monitoring-ipl-swatch {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+}

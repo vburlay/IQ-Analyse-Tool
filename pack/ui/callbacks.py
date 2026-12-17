@@ -37,7 +37,10 @@ from pack.ui.forecast import (
     CURRENT_RUN_MESSAGE,
     render_forecast_tab,
 )
-from pack.ui.monitoring import build_monitoring_main_fig, monitoring_chart_labels, monitoring_heading, render_monitoring_tab
+from pack.ui.monitoring import (
+    build_monitoring_main_fig, ipl_result_tooltip, monitoring_chart_labels, monitoring_heading,
+    render_monitoring_tab,
+)
 from pack.hana_import import clear_local_database
 from pack.ui.refresh import get_refresh_state, run_hana_refresh, set_refresh_state
 from pack.ui.styles import PAGE_STYLE, SECTION_STYLE, SIDEBAR_COLLAPSED_STYLE, SIDEBAR_STYLE
@@ -50,9 +53,9 @@ SIDEBAR_ITEMS = [
 ]
 
 
-def forecast_parameters(sachverhalt, year, stichtag, interval):
+def forecast_parameters(sachverhalt, year, stichtag, result_code):
     target = date.fromisoformat(stichtag)
-    if not sachverhalt or year is None or interval not in (80, 90, 95):
+    if not sachverhalt or year is None or result_code not in ("all", "001"):
         raise ValueError
     if year != "all":
         year = int(year)
@@ -61,9 +64,9 @@ def forecast_parameters(sachverhalt, year, stichtag, interval):
     return target, year
 
 
-def calculate_forecast_for_scope(sachverhalt, year, target, interval):
-    dataset = prepare_anchor_forecast_plot_dataset(sachverhalt, year)
-    return dataset, calculate_stichtag_forecast(sachverhalt, target.isoformat(), interval, year, dataset=dataset)
+def calculate_forecast_for_scope(sachverhalt, year, target, result_code):
+    dataset = prepare_anchor_forecast_plot_dataset(sachverhalt, year, result_code=result_code)
+    return dataset, calculate_stichtag_forecast(sachverhalt, target.isoformat(), None, year, dataset=dataset)
 
 
 def invalid_forecast_deadline(result):
@@ -372,6 +375,34 @@ def register_callbacks(app):
         return (current_version or 0) + 1, "Lokale DuckDB wurde vollständig geleert.", None
 
     @app.callback(
+        Output("monitoring-graphs-panel", "hidden"),
+        Output("monitoring-table-panel", "hidden"),
+        Input("monitoring-view", "value"),
+        prevent_initial_call=True,
+    )
+    def show_monitoring_view(view):
+        return view != "graphs", view != "table"
+
+    @app.callback(
+        Output("monitoring-ipl-tooltip", "show"),
+        Output("monitoring-ipl-tooltip", "bbox"),
+        Output("monitoring-ipl-tooltip", "children"),
+        Input("monitoring-main-graph", "hoverData"),
+        Input("monitoring-date-basis", "value"),
+        Input("monitoring-view", "value"),
+        prevent_initial_call=True,
+    )
+    def show_monitoring_ipl_tooltip(hover, date_basis, view):
+        points = (hover or {}).get("points", [])
+        if date_basis != "ipl" or view != "graphs" or not points:
+            return False, no_update, no_update
+        point = points[0]
+        if not point.get("bbox") or len(point.get("customdata") or []) != 2:
+            return False, no_update, no_update
+        content = ipl_result_tooltip(point)
+        return bool(content), point["bbox"], content
+
+    @app.callback(
         Output("monitoring-kpi-potential", "children"),
         Output("monitoring-kpi-ertrag", "children"),
         Output("monitoring-kpi-ertragsanteil", "children"),
@@ -654,6 +685,7 @@ def register_callbacks(app):
             raw = load_current_forecast_actual_records(
                 row["start"], row["end"], selection["year"], selection["sv"],
                 exclude_followup_reasons=row.get("exclude_followup_reasons", False),
+                result_code=row.get("result_code", "all"),
             )
             if raw.empty:
                 return empty, "Keine passenden Datensätze im aktuellen Bestand DSO."
@@ -715,7 +747,7 @@ def register_callbacks(app):
         try:
             start, end = figure["layout"]["xaxis"]["range"]
             return build_severity_section(
-                scope["sv"], scope["year"], start=start, end=end,
+                scope["sv"], scope["year"], start=start, end=end, result_code=scope.get("result_code", "all"),
             )
         except Exception:
             logging.exception("Weekly case severity diagnostics failed")
@@ -747,6 +779,7 @@ def register_callbacks(app):
                 week_id, context["year"], context["sachverhalt"],
                 selected["cases"], selected["days"],
                 exclude_followup_reasons=context.get("exclude_followup_reasons", False),
+                result_code=context.get("result_code", "all"),
             )
             raw_rows = format_forecast_raw_records(raw)
             message = (
@@ -780,18 +813,18 @@ def register_callbacks(app):
         Input("forecast-sachverhalt", "value"),
         Input("forecast-year-filter", "value"),
         Input("forecast-stichtag", "date"),
-        Input("forecast-intervallniveau", "value"),
+        Input("forecast-result-code", "value"),
         prevent_initial_call=True,
     )
-    def preview_forecast(sachverhalt, year, stichtag, interval):
+    def preview_forecast(sachverhalt, year, stichtag, result_code):
         try:
-            target, year = forecast_parameters(sachverhalt, year, stichtag, interval)
+            target, year = forecast_parameters(sachverhalt, year, stichtag, result_code)
         except (TypeError, ValueError):
             return no_update, no_update, "Bitte gültige Prognoseparameter eingeben.", no_update, no_update, no_update
 
         try:
             with DATABASE_LOCK:
-                dataset, result = calculate_forecast_for_scope(sachverhalt, year, target, interval)
+                dataset, result = calculate_forecast_for_scope(sachverhalt, year, target, result_code)
                 if result["forecast"] is None:
                     return no_update, no_update, result["message"], no_update, no_update, no_update
                 if target <= result["data_cutoff"]:
@@ -801,7 +834,7 @@ def register_callbacks(app):
             logging.exception("Forecast preview failed")
             return no_update, no_update, "Die Vorschau konnte nicht berechnet werden.", no_update, no_update, no_update
 
-        scope = {"year": year, "sv": sachverhalt, "stichtag": target.isoformat(), "interval": interval}
+        scope = {"year": year, "sv": sachverhalt, "stichtag": target.isoformat(), "result_code": result_code}
         return (
             cases_figure, f"Prognose für Fälle mit Bezug zum Ankerjahr {year} · Vorschau",
             "", scope, " (Die Vorschau wird nicht gespeichert.)", days_figure,
@@ -822,11 +855,11 @@ def register_callbacks(app):
         State("forecast-sachverhalt", "value"),
         State("forecast-year-filter", "value"),
         State("forecast-stichtag", "date"),
-        State("forecast-intervallniveau", "value"),
+        State("forecast-result-code", "value"),
         prevent_initial_call=True,
         running=[(Output("forecast-calculate-btn", "disabled"), True, False)],
     )
-    def update_forecast_graph(n_clicks, form_id, tab, sachverhalt, year, stichtag, intervallniveau):
+    def update_forecast_graph(n_clicks, form_id, tab, sachverhalt, year, stichtag, result_code):
         unchanged = (no_update,) * 5
         unchanged_values = (no_update,) * 2
         if tab != "tab-anchor-forecast" or not n_clicks or not form_id:
@@ -841,14 +874,14 @@ def register_callbacks(app):
                 last_forecast_click.popitem(last=False)
 
             try:
-                target, year = forecast_parameters(sachverhalt, year, stichtag, intervallniveau)
+                target, year = forecast_parameters(sachverhalt, year, stichtag, result_code)
             except (TypeError, ValueError):
                 return (*unchanged, "Bitte gültige Prognoseparameter eingeben.", *unchanged_values)
 
-            scope = {"year": year, "sv": sachverhalt, "stichtag": target.isoformat(), "interval": intervallniveau}
+            scope = {"year": year, "sv": sachverhalt, "stichtag": target.isoformat(), "result_code": result_code}
             try:
                 with DATABASE_LOCK:
-                    dataset, result = calculate_forecast_for_scope(sachverhalt, year, target, intervallniveau)
+                    dataset, result = calculate_forecast_for_scope(sachverhalt, year, target, result_code)
                     if result["forecast"] is None:
                         return (*unchanged, result["message"], *unchanged_values)
                     if target <= result["data_cutoff"]:
@@ -857,9 +890,9 @@ def register_callbacks(app):
                             invalid_forecast_deadline(result),
                             *unchanged_values,
                         )
-                    run = ForecastRun.from_result(result, target, year, sachverhalt)
+                    run = ForecastRun.from_result(result, target, year, sachverhalt, result_code=result_code)
                     cases_figure, days_figure = build_anchor_forecast_figures(dataset, result, target.isoformat(), year)
-                    values = forecast_values_data(dataset, result, target.isoformat(), year, sachverhalt, run.created_at)
+                    values = forecast_values_data(dataset, result, target.isoformat(), year, sachverhalt, run.created_at, result_code=result_code)
                     load_check = prepare_next_load_check(run, dataset, result)
                     history = save_forecast_run(run, values, load_check=load_check)
                     try:

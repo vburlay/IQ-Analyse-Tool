@@ -60,6 +60,7 @@ WITH archived AS (
            coalesce(a.iqbps, b.iqbps) AS iqbps, coalesce(a.bpf, b.bpf) AS bpf,
            a.ipl AS old_ipl, b.ipl AS new_ipl, a.sv AS old_sv, b.sv AS new_sv,
            coalesce(b.elad, a.elad) AS elad,
+           a.days AS old_record_days, b.days AS new_record_days,
            CASE WHEN a.in_scope THEN a.days END AS old_days,
            CASE WHEN b.in_scope THEN b.days END AS new_days,
            coalesce(a.in_scope, false) AS old_in_scope, coalesce(b.in_scope, false) AS new_in_scope,
@@ -71,6 +72,8 @@ WITH archived AS (
 ), comparison AS (
     SELECT {KEY_JSON} AS case_key, case_id, anchor_start, iqbps, bpf, old_sv, new_sv, elad,
            old_in_scope, new_in_scope,
+           CASE WHEN NOT invalid THEN old_record_days END AS old_record_days,
+           CASE WHEN NOT invalid THEN new_record_days END AS new_record_days,
            CASE WHEN NOT invalid THEN old_days END AS old_days,
            CASE WHEN NOT invalid THEN new_days END AS new_days,
            CASE WHEN NOT invalid THEN coalesce(new_days, 0) - coalesce(old_days, 0) END AS delta,
@@ -132,7 +135,8 @@ def load_ipl_comparison_page(older, newer, sv, year, category, start, end):
     with database_connection(read_only=True) as db:
         return db.execute(PAIR_SQL + """
             SELECT case_key, case_id, anchor_start, iqbps, bpf, old_sv, new_sv, elad,
-                   old_days, new_days, delta, category
+                   old_record_days AS old_days, new_record_days AS new_days,
+                   old_in_scope, new_in_scope, delta, category
             FROM comparison WHERE ($category IS NULL OR category = $category)
             ORDER BY abs(delta) DESC NULLS LAST, case_key
             LIMIT $size OFFSET $start

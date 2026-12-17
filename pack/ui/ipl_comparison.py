@@ -110,6 +110,12 @@ def _case_grid(key, older, newer):
             )}
         else:
             definition["valueFormatter"] = {"function": "params.value == null || params.value === '' ? '—' : params.value"}
+        if field in ("old_days", "new_days"):
+            scope_field = field.replace("_days", "_in_scope")
+            definition["tooltipValueGetter"] = {"function": (
+                f"params.value != null && !params.data?.{scope_field} "
+                "? 'Wert aus dem IPL. Außerhalb der aktuellen Auswahl, daher nicht in der Differenz enthalten.' : null"
+            )}
         if field == "category_short":
             definition["tooltipField"] = "category"
         return definition
@@ -125,7 +131,8 @@ def _case_grid(key, older, newer):
                 column("Lückentage", f"{side}_days", 94),
             ],
         } for label, ipl, side in (("Älterer IPL", older, "old"), ("Neuerer IPL", newer, "new"))),
-        column("Differenz (Lückentage)", "delta", 112, tooltip="Neuerer IPL minus älterer IPL"),
+        column("Differenz in der Auswahl", "delta", 112,
+               tooltip="Lückentage im neueren minus älteren IPL. Pro IPL zählen nur Fälle in der aktuellen Auswahl."),
         column("Fallgruppe", "category_short", 150),
         column("Ankerbeginn", "anchor_start", 120),
         column("BP des Stammversicherten", "iqbps", 138),

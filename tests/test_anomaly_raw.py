@@ -11,7 +11,7 @@ from dash import Dash
 from pack.config import CASE_KEY_COLUMNS, RAW_BESTAND_COLUMNS
 from pack.data_access import (
     load_anchor_cohort_weekly_data, load_anchor_year_diagnostics, load_anomaly_raw_records,
-    load_forecast_actual_totals,
+    load_forecast_actual_totals, load_anchor_cohort_case_data, load_current_forecast_actual_records,
 )
 from pack.services.quality_service import build_quality_report
 from pack.ui.callbacks import register_callbacks
@@ -41,6 +41,22 @@ class AnomalyRawTests(unittest.TestCase):
         with duckdb.connect(self.path) as connection:
             connection.register("source", frame)
             connection.execute("CREATE OR REPLACE TABLE raw_bestand AS SELECT * FROM source")
+
+    def test_offen_uses_only_the_latest_result_code(self):
+        older_open = {**self.row, "/BIC/YBWRIPL": "20250720", "/BIC/YBWRERGBN": "001"}
+        latest_closed = {**self.row, "/BIC/YBWRERGBN": "003"}
+        still_open = {**self.row, "/B99/S_BWPKKD": "two", "/BIC/YBWRERGBN": "001"}
+        self.write([older_open, latest_closed, still_open])
+
+        period = ("2025-07-14", "2025-07-21")
+        weekly = load_anchor_cohort_weekly_data("01a", 2025, result_code="001")
+        self.assertEqual((weekly["FAELLE"].sum(), weekly["TAGEN"].sum()), (1, 100))
+        cases = load_anchor_cohort_case_data("01a", 2025, result_code="001")
+        self.assertEqual(cases["bw_case_id"].tolist(), ["two"])
+        raw = load_current_forecast_actual_records(*period, 2025, "01a", result_code="001")
+        self.assertEqual(raw["/B99/S_BWPKKD"].tolist(), ["two"])
+        self.assertEqual(load_forecast_actual_totals([period], 2025, "01a", result_code="001"),
+                         {period: (1, 100)})
 
     def test_exact_latest_source_row_and_cohort_filters(self):
         older = {**self.row, "/BIC/YBWRIPL": "20250714", "/BIC/YBWRFTAGE": "10"}

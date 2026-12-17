@@ -21,7 +21,7 @@ def prepare_next_load_check(run, dataset=None, result=None):
         base_ipl = _latest_ipl(connection)
         if dataset is None:
             dataset = load_anchor_cohort_weekly_data(
-                run.sachverhalt, year, connection=connection,
+                run.sachverhalt, year, result_code=run.result_code, connection=connection,
             )
     if base_ipl is None or dataset.empty:
         return None
@@ -34,7 +34,7 @@ def prepare_next_load_check(run, dataset=None, result=None):
 
     if result is None:
         result = calculate_stichtag_forecast(
-            run.sachverhalt, run.stichtag.isoformat(), run.interval_level * 100,
+            run.sachverhalt, run.stichtag.isoformat(), run.interval_level * 100 or None,
             year, dataset=dataset,
         )
     if result["forecast"] is None:
@@ -64,19 +64,20 @@ def record_next_load_actuals(connection):
     latest_eligible_week = min(actual_ipl - timedelta(days=6), latest_first_load)
     pending = connection.execute("""
         SELECT run_id, ankerjahr, sachverhalt, target_week,
-               COALESCE(CAST(json_extract(values_snapshot, '$.exclude_followup_reasons') AS BOOLEAN), FALSE)
+               COALESCE(CAST(json_extract(values_snapshot, '$.exclude_followup_reasons') AS BOOLEAN), FALSE),
+               COALESCE(json_extract_string(values_snapshot, '$.result_code'), 'all')
         FROM forecast_load_checks
         JOIN forecast_runs USING (run_id)
         LEFT JOIN forecast_run_values USING (run_id)
         WHERE actual_ipl IS NULL AND base_ipl < ? AND target_week <= ?
     """, [actual_ipl, latest_eligible_week]).fetchall()
     totals = {}
-    for run_id, year, sachverhalt, target_week, legacy_filter in pending:
+    for run_id, year, sachverhalt, target_week, legacy_filter, result_code in pending:
         year = "all" if year == ALL_ANCHOR_YEARS else year
-        scope = (year, sachverhalt, legacy_filter)
+        scope = (year, sachverhalt, legacy_filter, result_code)
         if scope not in totals:
             data = load_anchor_cohort_weekly_data(
-                sachverhalt, year, exclude_followup_reasons=legacy_filter, connection=connection,
+                sachverhalt, year, exclude_followup_reasons=legacy_filter, result_code=result_code, connection=connection,
             )
             totals[scope] = data.set_index("IPL_dt") if not data.empty else data
         weekly = totals[scope]
@@ -90,7 +91,7 @@ def record_next_load_actuals(connection):
         """, [actual_ipl, cases, days, run_id])
 
 
-def load_forecast_checks(sachverhalt, *, year=None, stichtag=None, interval=None, unfiltered_only=False):
+def load_forecast_checks(sachverhalt, *, year=None, stichtag=None, interval=None, unfiltered_only=False, result_code=None):
     year = ALL_ANCHOR_YEARS if year == "all" else year
     with database_connection(read_only=True) as connection:
         return connection.execute("""
@@ -105,9 +106,10 @@ def load_forecast_checks(sachverhalt, *, year=None, stichtag=None, interval=None
               AND (? IS NULL OR ankerjahr = ?)
               AND (? IS NULL OR forecast_runs.stichtag = CAST(? AS DATE))
               AND (? IS NULL OR interval_level = ?)
+              AND (? IS NULL OR COALESCE(json_extract_string(values_snapshot, '$.result_code'), 'all') = ?)
             QUALIFY ROW_NUMBER() OVER (
                 PARTITION BY ankerjahr, target_week
                 ORDER BY (actual_ipl IS NOT NULL) DESC, created_at DESC, run_id DESC
             ) = 1
             ORDER BY target_week, ankerjahr
-        """, [sachverhalt, unfiltered_only, year, year, stichtag, stichtag, interval, interval]).df()
+        """, [sachverhalt, unfiltered_only, year, year, stichtag, stichtag, interval, interval, result_code, result_code]).df()

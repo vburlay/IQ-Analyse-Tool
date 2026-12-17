@@ -55,8 +55,8 @@ def weekly_case_severity(cases, start=None, end=None):
     return weekly
 
 
-def build_severity_section(sachverhalt, year, start=None, end=None, *, exclude_followup_reasons=False):
-    cases = load_anchor_cohort_case_data(sachverhalt, year, exclude_followup_reasons=exclude_followup_reasons)
+def build_severity_section(sachverhalt, year, start=None, end=None, *, exclude_followup_reasons=False, result_code="all"):
+    cases = load_anchor_cohort_case_data(sachverhalt, year, exclude_followup_reasons=exclude_followup_reasons, result_code=result_code)
     weekly = weekly_case_severity(cases, start=start, end=end)
     if weekly.empty:
         return html.Div("Für diese Auswahl sind keine Falldaten verfügbar.")
@@ -152,7 +152,7 @@ def build_severity_section(sachverhalt, year, start=None, end=None, *, exclude_f
         weekly_grid = html.Div("Keine auffälligen Wochen nach dieser Regel.")
     return html.Div([
         dcc.Store(id="forecast-anomaly-context", data={"year": year, "sachverhalt": sachverhalt,
-                        "exclude_followup_reasons": exclude_followup_reasons}),
+                        "exclude_followup_reasons": exclude_followup_reasons, "result_code": result_code}),
         html.Div(f"Ankerjahr: {year} · Sachverhalt: {sachverhalt}", className="severity-selection"),
         html.P(
             "Die Linie zeigt, wie viele zusätzliche Lückentage die neuen Fälle je Woche "

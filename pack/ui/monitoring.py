@@ -1,4 +1,5 @@
 from datetime import date
+import json
 
 import pandas as pd
 import dash_ag_grid as dag
@@ -15,6 +16,7 @@ from pack.ui.components import (
 from pack.services.monitoring_service import (
     DSO_PAGE_SIZE,
     DSO_PAGE_SIZES,
+    RESULT_LABELS,
     get_monitoring_kpis,
     get_monitoring_grid_data,
     get_monitoring_chart_data,
@@ -35,9 +37,10 @@ def build_monitoring_main_fig(
 
     if date_basis == "ipl":
         fig.add_scatter(
-            x=plot_df["x"], y=plot_df["TAGEN"], mode="lines+markers",
-            name="Lückentage je IPL", line={"width": 3}, marker={"size": 8},
-            hovertemplate="IPL: %{x|%d.%m.%Y}<br>Lückentage: %{y:,.0f}<extra></extra>",
+            x=plot_df["x"], y=plot_df["DATENSAETZE"], mode="lines+markers",
+            name="Datensätze je IPL", line={"width": 3}, marker={"size": 8},
+            customdata=list(zip(plot_df["x"].dt.strftime("%d.%m.%Y"), plot_df["ERGEBNISSE"])),
+            hoverinfo="none",
         )
     else:
         dates = pd.to_datetime(plot_df["x"])
@@ -89,7 +92,7 @@ def build_monitoring_main_fig(
 
     fig.update_yaxes(
         title_text=(
-            "Lückentage je IPL"
+            "Datensätze je IPL"
             if date_basis == "ipl"
             else "Lückentage je Woche"
         ),
@@ -110,11 +113,52 @@ def build_monitoring_main_fig(
     return fig
 
 
+RESULT_PIE_COLORS = ("#386cb0", "#148171", "#64852a", "#ba553e", "#8658a6",
+                     "#aa671d", "#52758a", "#aa4675", "#737981")
+
+
+def ipl_result_tooltip(point):
+    ipl, raw_counts = point["customdata"]
+    counts = json.loads(raw_counts)
+    total = sum(counts.values())
+    categories = [(label, counts.get(code, 0), color)
+                  for (code, label), color in zip(RESULT_LABELS.items(), RESULT_PIE_COLORS)]
+    unassigned = sum(count for code, count in counts.items() if code not in RESULT_LABELS)
+    categories.append(("Ohne Zuordnung", unassigned, RESULT_PIE_COLORS[-1]))
+
+    stops = []
+    legend = []
+    cumulative = 0
+    for label, count, color in categories:
+        if not count:
+            continue
+        start = cumulative / total * 100
+        cumulative += count
+        stops.append(f"{color} {start:.8f}% {cumulative / total * 100:.8f}%")
+        detail = f"{count:,} · {count / total:.1%}".translate(str.maketrans(",.", ".,"))
+        legend.append(html.Li([
+            html.Span(className="monitoring-ipl-swatch", style={"backgroundColor": color}, **{"aria-hidden": "true"}),
+            html.Span(label),
+            html.Strong(detail),
+        ]))
+    if not stops:
+        return None
+    formatted_total = f"{total:,}".replace(",", ".")
+    return html.Div([
+        html.Strong(f"IPL {ipl} · {formatted_total} Datensätze"),
+        html.Div([
+            html.Div(className="monitoring-ipl-pie",
+                     style={"background": f"conic-gradient({', '.join(stops)})"}, **{"aria-hidden": "true"}),
+            html.Ul(legend, className="monitoring-ipl-legend"),
+        ], className="monitoring-ipl-breakdown"),
+    ], className="monitoring-ipl-tooltip")
+
+
 def monitoring_chart_labels(year, date_basis):
     if date_basis == "ipl":
         return (
-            "Aktuelle Entwicklung der Lückentage je IPL",
-            "Periodenwert je IPL (nicht kumuliert). Der Wert kann zwischen zwei IPL-Terminen steigen oder sinken.",
+            "Geladene Datensätze je IPL",
+            "Jeder Punkt zeigt die Anzahl geladener Datensätze mit diesem IPL-Datum.",
         )
     if date_basis == "anchor":
         selected_year = int(year) if year is not None else date.today().year
@@ -142,6 +186,12 @@ def render_monitoring_tab():
     )
     kpi = get_monitoring_kpis(date.today().year, date_basis, rows=monitoring_rows)
     chart_title, chart_description = monitoring_chart_labels(date.today().year, date_basis)
+
+    risk_grid = make_grid(
+        "monitoring-risk-grid", monitoring_rows, monitoring_cols, auto_height=True,
+        get_row_id="params.data.SV",
+    )
+    risk_grid.columnSize = "responsiveSizeToFit"
 
     return html.Div(
         [
@@ -256,16 +306,53 @@ def render_monitoring_tab():
                 ],
                 style=KPI_CONTAINER_STYLE,
             ),
+            dcc.Tabs(
+                id="monitoring-view",
+                value="graphs",
+                children=[
+                    dcc.Tab(label="Grafiken", value="graphs"),
+                    dcc.Tab(label="Kreuztabelle", value="table"),
+                ],
+                style=SECTION_STYLE,
+            ),
             html.Div(
                 [
                     html.Div(
-                        make_grid(
-                            "monitoring-risk-grid",
-                            monitoring_rows,
-                            monitoring_cols,
-                            auto_height=True,
-                            get_row_id="params.data.SV",
-                        ),
+                        chart_title,
+                        id="monitoring-chart-title",
+                        style=SUBTITLE_STYLE,
+                    ),
+                    html.Div(
+                        chart_description,
+                        id="monitoring-chart-description",
+                        style={
+                            "fontSize": "15px",
+                            "color": TEXT_MUTED,
+                            "marginBottom": "10px",
+                        },
+                    ),
+                    html.Div(
+                        html.Div([
+                            dcc.Graph(
+                                id="monitoring-main-graph",
+                                clear_on_unhover=True,
+                                figure=build_monitoring_main_fig(
+                                    year=date.today().year,
+                                    date_basis=date_basis,
+                                ),
+                            ),
+                            dcc.Tooltip(id="monitoring-ipl-tooltip", direction="bottom"),
+                        ], style={"position": "relative"}),
+                        style=CHART_CARD_STYLE,
+                    ),
+                ],
+                id="monitoring-graphs-panel",
+                style=SECTION_STYLE,
+            ),
+            html.Div(
+                [
+                    html.Div(
+                        risk_grid,
                         style=CHART_CARD_STYLE,
                     ),
                     dcc.Store(id="monitoring-dso-selection"),
@@ -305,35 +392,8 @@ def render_monitoring_tab():
                         ], id="monitoring-dso-content", hidden=True),
                     ], id="monitoring-dso-details", open=False, className="monitoring-bestand-dso"),
                 ],
-                style=SECTION_STYLE,
-            ),
-            html.Div(
-                [
-                    html.Div(
-                        chart_title,
-                        id="monitoring-chart-title",
-                        style=SUBTITLE_STYLE,
-                    ),
-                    html.Div(
-                        chart_description,
-                        id="monitoring-chart-description",
-                        style={
-                            "fontSize": "15px",
-                            "color": TEXT_MUTED,
-                            "marginBottom": "10px",
-                        },
-                    ),
-                    html.Div(
-                        dcc.Graph(
-                            id="monitoring-main-graph",
-                            figure=build_monitoring_main_fig(
-                                year=date.today().year,
-                                date_basis=date_basis,
-                            ),
-                        ),
-                        style=CHART_CARD_STYLE,
-                    ),
-                ],
+                id="monitoring-table-panel",
+                hidden=True,
                 style=SECTION_STYLE,
             ),
             html.Div(

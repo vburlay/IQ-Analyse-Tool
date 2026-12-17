@@ -12,11 +12,18 @@ from pack.services.monitoring_service import (
 )
 from pack.config import RAW_BESTAND_COLUMNS
 from pack.data_access import database_connection, load_anchor_monitoring_cases
-from pack.ui.monitoring import build_monitoring_main_fig
+from pack.ui.monitoring import build_monitoring_main_fig, ipl_result_tooltip
 from pack.hana_import import clear_local_database, refresh_from_hana
 
 
 class MonitoringEladTests(unittest.TestCase):
+    def test_ipl_tooltip_combines_unknown_and_empty_codes(self):
+        tooltip = ipl_result_tooltip({"customdata": ["23.11.2026", '{"001":2,"002":1,"":1,"999":1}']})
+        legend = tooltip.children[1].children[1].children
+        self.assertEqual([(item.children[1].children, item.children[2].children) for item in legend], [
+            ("offen", "2 · 40,0%"), ("Fami erfasst", "1 · 20,0%"), ("Ohne Zuordnung", "2 · 40,0%"),
+        ])
+
     def test_ipl_archive_keeps_prior_deliveries_and_refreshes_same_date(self):
         record = {
             **dict.fromkeys(RAW_BESTAND_COLUMNS),
@@ -36,6 +43,13 @@ class MonitoringEladTests(unittest.TestCase):
                 chart = get_monitoring_chart_data(2026, "ipl")
                 self.assertEqual(chart["x"].tolist(), [pd.Timestamp("2026-11-23"), pd.Timestamp("2026-11-30")])
                 self.assertEqual(chart["TAGEN"].tolist(), [10, 15])
+                self.assertEqual(chart["DATENSAETZE"].tolist(), [1, 1])
+                figure = build_monitoring_main_fig(2026, "ipl")
+                self.assertEqual(list(figure.data[0].y), [1, 1])
+                self.assertEqual(figure.layout.yaxis.title.text, "Datensätze je IPL")
+                tooltip = ipl_result_tooltip({"customdata": figure.data[0].customdata[0]})
+                self.assertEqual(tooltip.children[0].children, "IPL 23.11.2026 · 1 Datensätze")
+                self.assertEqual(tooltip.children[1].children[1].children[0].children[1].children, "offen")
                 rows, _ = get_monitoring_grid_data(2026, "ipl")
                 self.assertEqual(rows[-1]["Potential"], 25)
                 _, days, _, _, _, count = get_monitoring_dso_page(2026, "ipl", "01a", 0)

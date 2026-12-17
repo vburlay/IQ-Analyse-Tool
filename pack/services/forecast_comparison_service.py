@@ -37,17 +37,18 @@ def refresh_forecast_value_comparisons(run_ids=None):
         by_cohort = defaultdict(list)
         for run_id, _, snapshot in load_forecast_value_history(run_ids):
             comparisons[run_id] = {}
-            cohort = (str(snapshot["year"]), snapshot["sv"], snapshot.get("exclude_followup_reasons", False))
+            cohort = (str(snapshot["year"]), snapshot["sv"], snapshot.get("exclude_followup_reasons", False),
+                      snapshot.get("result_code", "all"))
             for row in snapshot["rows"]:
                 if row["status"] == "Ist" and "start" in row and "end" in row:
                     by_cohort[cohort].append((run_id, row))
 
         complete = True
-        for (year, sachverhalt, exclude_reasons), cohort_rows in by_cohort.items():
+        for (year, sachverhalt, exclude_reasons, result_code), cohort_rows in by_cohort.items():
             periods = {(row["start"], row["end"]) for _, row in cohort_rows}
             try:
                 actual = load_forecast_actual_totals(
-                    periods, year, sachverhalt, exclude_followup_reasons=exclude_reasons,
+                    periods, year, sachverhalt, exclude_followup_reasons=exclude_reasons, result_code=result_code,
                 )
             except (duckdb.Error, ValueError, KeyError):
                 complete = False

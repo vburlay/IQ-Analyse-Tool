@@ -16,13 +16,14 @@ def prepare_anchor_forecast_plot_dataset(
     anchor_year: int | str | None = "all",
     *,
     exclude_followup_reasons: bool = False,
+    result_code: str = "all",
 ) -> pd.DataFrame:
     """Build a cumulative series for unique anchor-overlap cases by Ladedatum."""
     if not sachverhalt:
         return pd.DataFrame()
 
     df = load_anchor_cohort_weekly_data(
-        str(sachverhalt), anchor_year, exclude_followup_reasons=exclude_followup_reasons,
+        str(sachverhalt), anchor_year, exclude_followup_reasons=exclude_followup_reasons, result_code=result_code,
     )
     if df.empty:
         return df
@@ -103,7 +104,7 @@ def calculate_anchor_weekly_diagnostics(
 def calculate_stichtag_forecast(
     sachverhalt: Optional[str],
     stichtag: str | None,
-    intervallniveau: float | int = 80,
+    intervallniveau: float | int | None = 80,
     year: int | str | None = "all",
     *,
     dataset: pd.DataFrame | None = None,
@@ -138,8 +139,8 @@ def calculate_stichtag_forecast(
             "message": f"Der Stichtag muss nach dem letzten Datenstand ({last_date:%d.%m.%Y}) liegen.",
         }
 
-    level = float(intervallniveau)
-    if level not in {80.0, 90.0, 95.0}:
+    level = float(intervallniveau) if intervallniveau is not None else None
+    if level is not None and level not in {80.0, 90.0, 95.0}:
         return {**empty, "message": "Das Intervallniveau muss 80 %, 90 % oder 95 % betragen."}
 
     increments = pd.to_numeric(history["TAGEN"], errors="coerce").fillna(0).clip(lower=0)
@@ -156,8 +157,6 @@ def calculate_stichtag_forecast(
     previous_date = last_date if len(future_dates) == 1 else future_dates[-2]
     fractions[-1] = min(1.0, max(0.0, (target_date - previous_date).days / 7.0))
 
-    simulation_count = 5000
-    rng = np.random.default_rng(42)
     last_actual = float(cumulative.iloc[-1])
 
     # Illustrativer Sättigungsverlauf für den Kundenprototyp: Der zuletzt
@@ -172,6 +171,33 @@ def calculate_stichtag_forecast(
     )
     expected_increments = np.maximum(expected_increments, 0.0) * fractions
 
+    case_increments = pd.to_numeric(history["FAELLE"], errors="coerce").fillna(0).clip(lower=0)
+    recent_cases = case_increments.tail(min(12, len(case_increments))).to_numpy(dtype=float)
+    initial_cases = float(np.mean(recent_cases))
+    expected_case_increments = initial_cases * (
+        residual_level + (1.0 - residual_level) * np.power(damping, horizon)
+    )
+    expected_case_increments = np.maximum(expected_case_increments, 0.0) * fractions
+    current_cases = float(case_increments.sum())
+    case_forecast = current_cases + np.cumsum(expected_case_increments)
+    forecast = last_actual + np.cumsum(expected_increments)
+    if level is None:
+        return {
+            **empty,
+            "forecast": float(forecast[-1]),
+            "calculation_date": last_date,
+            "data_cutoff": pd.Timestamp(df["data_cutoff"].max()).date() if "data_cutoff" in df else last_date.date(),
+            "current_value": last_actual,
+            "future": pd.DataFrame({"date": [last_date, *future_dates], "forecast": [last_actual, *forecast]}),
+            "intervallniveau": None,
+            "message": "Illustrative Prognose mit gedämpftem Trend auf den lokal gespeicherten Daten.",
+            "current_cases": current_cases,
+            "forecast_cases": float(case_forecast[-1]),
+            "case_future": pd.DataFrame({"date": [last_date, *future_dates], "forecast": [current_cases, *case_forecast]}),
+        }
+
+    simulation_count = 5000
+    rng = np.random.default_rng(42)
     mean_recent = max(float(np.mean(recent_window)), 1.0)
     coefficient_of_variation = float(np.std(recent_window, ddof=0) / mean_recent)
     coefficient_of_variation = float(np.clip(coefficient_of_variation, 0.15, 0.75))
@@ -183,15 +209,6 @@ def calculate_stichtag_forecast(
     )
     sampled = expected_increments * multipliers
 
-    case_increments = pd.to_numeric(history["FAELLE"], errors="coerce").fillna(0).clip(lower=0)
-    recent_cases = case_increments.tail(min(12, len(case_increments))).to_numpy(dtype=float)
-    initial_cases = float(np.mean(recent_cases))
-    expected_case_increments = initial_cases * (
-        residual_level + (1.0 - residual_level) * np.power(damping, horizon)
-    )
-    expected_case_increments = np.maximum(expected_case_increments, 0.0) * fractions
-    current_cases = float(case_increments.sum())
-    case_forecast = current_cases + np.cumsum(expected_case_increments)
     mean_recent_cases = max(float(np.mean(recent_cases)), 1.0)
     case_cv = float(np.std(recent_cases, ddof=0) / mean_recent_cases)
     case_cv = float(np.clip(case_cv, 0.15, 0.75))
@@ -231,7 +248,6 @@ def calculate_stichtag_forecast(
     )
 
     simulated_paths = last_actual + np.cumsum(sampled, axis=1)
-    forecast = last_actual + np.cumsum(expected_increments)
     alpha = (100.0 - level) / 2.0
     lower = np.percentile(simulated_paths, alpha, axis=0)
     upper = np.percentile(simulated_paths, 100.0 - alpha, axis=0)

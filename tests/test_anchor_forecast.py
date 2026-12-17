@@ -255,23 +255,16 @@ class AnchorForecastTests(unittest.TestCase):
         self.assertEqual(target_euro, target_days * 11)
         self.assertEqual(current_euro + expected_euro, target_euro)
 
-        lower_days, upper_days = map(
-            number, row["LueckentageIntervall"].split(" – ")
-        )
-        lower_euro, upper_euro = map(
-            euro, row["Prognoseintervall"].split(" – ")
-        )
-        self.assertEqual(lower_euro, lower_days * 11)
-        self.assertEqual(upper_euro, upper_days * 11)
+        self.assertEqual(row["Ergebnisschlüssel"], "all")
 
         groups = {column["headerName"]: column for column in columns[1:]}
         self.assertEqual(
             [child["headerName"] for child in groups["Fälle"]["children"]],
-            ["Aktuell", "Noch erwartet", "Zum Stichtag", "Prognoseintervall"],
+            ["Aktuell", "Noch erwartet", "Zum Stichtag"],
         )
         self.assertEqual(
             [child["headerName"] for child in groups["Lückentage"]["children"]],
-            ["Aktuell", "Noch erwartet", "Zum Stichtag", "Prognoseintervall"],
+            ["Aktuell", "Noch erwartet", "Zum Stichtag"],
         )
         self.assertEqual(
             [child["headerName"] for child in groups["Ertragswert"]["children"]],
@@ -279,7 +272,6 @@ class AnchorForecastTests(unittest.TestCase):
                 "Aktuell (€)",
                 "Noch erwartet (€)",
                 "Zum Stichtag (€)",
-                "Prognoseintervall (€)",
             ],
         )
 

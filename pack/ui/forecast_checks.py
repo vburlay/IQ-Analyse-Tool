@@ -92,7 +92,7 @@ def _history_chart(data, key, title, unit, relative):
 
 def _scoped_checks(scope):
     return load_forecast_checks(
-        scope["sv"], year=scope["year"], stichtag=scope["stichtag"], interval=scope["interval"] / 100,
+        scope["sv"], year=scope["year"], stichtag=scope["stichtag"], result_code=scope.get("result_code", "all"),
         unfiltered_only=True,
     )
 

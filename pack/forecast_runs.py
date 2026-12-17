@@ -90,17 +90,18 @@ class ForecastRun:
     revenue_lower: Decimal | None
     revenue_upper: Decimal | None
     is_experimental: bool
+    result_code: str = "all"
 
     @classmethod
-    def from_result(cls, result, stichtag: date, year, sachverhalt: str):
+    def from_result(cls, result, stichtag: date, year, sachverhalt: str, *, result_code="all"):
         cases_actual = round(result["current_cases"])
         cases_forecast = round(result["forecast_cases"])
         case_interval = result["case_future"].iloc[-1]
         days_actual = round(result["current_value"])
         days_forecast = round(result["forecast"])
         days_expected = days_forecast - days_actual
-        days_lower = floor(result["lower"])
-        days_upper = ceil(result["upper"])
+        days_lower = floor(result["lower"]) if result["lower"] is not None else None
+        days_upper = ceil(result["upper"]) if result["upper"] is not None else None
         rate = Decimal(str(EURO_PER_LUECKENTAG)).quantize(Decimal("0.01"))
         return cls(
             run_id=str(uuid4()),
@@ -109,13 +110,13 @@ class ForecastRun:
             stichtag=stichtag,
             ankerjahr=ALL_ANCHOR_YEARS if year == "all" else int(year),
             sachverhalt=sachverhalt,
-            interval_level=result["intervallniveau"] / 100,
+            interval_level=(result["intervallniveau"] or 0) / 100,
             cases_model_name="illustrative",
             cases_actual=cases_actual,
             cases_expected=cases_forecast - cases_actual,
             cases_forecast=cases_forecast,
-            cases_lower=floor(case_interval["lower"]),
-            cases_upper=ceil(case_interval["upper"]),
+            cases_lower=floor(case_interval["lower"]) if "lower" in case_interval else None,
+            cases_upper=ceil(case_interval["upper"]) if "upper" in case_interval else None,
             days_model_name="illustrative",
             days_actual=days_actual,
             days_expected=days_expected,
@@ -126,9 +127,10 @@ class ForecastRun:
             revenue_actual=days_actual * rate,
             revenue_expected=days_expected * rate,
             revenue_forecast=days_forecast * rate,
-            revenue_lower=days_lower * rate,
-            revenue_upper=days_upper * rate,
+            revenue_lower=days_lower * rate if days_lower is not None else None,
+            revenue_upper=days_upper * rate if days_upper is not None else None,
             is_experimental=True,
+            result_code=result_code,
         )
 
     def validate(self):
@@ -153,6 +155,11 @@ def ensure_forecast_runs_table():
 def save_forecast_run(result: ForecastRun, values_snapshot=None, *, load_check=None):
     result.validate()
     values = asdict(result)
+    values.pop("result_code")
+    if result.result_code != "all":
+        if values_snapshot is None:
+            raise ValueError("A filtered forecast requires a values snapshot")
+        values_snapshot = {**values_snapshot, "result_code": result.result_code}
     columns = ", ".join(values)
     placeholders = ", ".join("?" for _ in values)
     with database_connection() as connection:
@@ -184,8 +191,11 @@ def save_forecast_run(result: ForecastRun, values_snapshot=None, *, load_check=N
 
 def _read_runs(connection, limit=""):
     rows = connection.execute(
-        "SELECT * FROM forecast_runs WHERE is_experimental "
-        "ORDER BY created_at DESC, run_id DESC " + limit
+        """
+        SELECT forecast_runs.*, COALESCE(json_extract_string(values_snapshot, '$.result_code'), 'all')
+        FROM forecast_runs LEFT JOIN forecast_run_values USING (run_id)
+        WHERE is_experimental ORDER BY created_at DESC, run_id DESC
+        """ + limit
     ).fetchall()
     return [ForecastRun(*row) for row in rows]
 

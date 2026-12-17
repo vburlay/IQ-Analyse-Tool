@@ -31,11 +31,6 @@ def forecast_detail_grid_data(runs, current_run_id=None):
     def format_euro(value):
         return f"{value:,.2f}".translate(str.maketrans(",.", ".,")) + " €"
 
-    def interval(lower, upper, format_value):
-        if lower is None or upper is None:
-            return "—"
-        return f"{format_value(lower)} – {format_value(upper)}"
-
     rows = [
         {
             "run_id": run.run_id,
@@ -45,19 +40,16 @@ def forecast_detail_grid_data(runs, current_run_id=None):
             "Stichtag": run.stichtag.strftime("%d.%m.%Y"),
             "Ankerjahr": "all" if run.ankerjahr == ALL_ANCHOR_YEARS else str(run.ankerjahr),
             "Sachverhalt": run.sachverhalt,
-            "Intervallniveau": f"{run.interval_level:.0%}",
+            "Ergebnisschlüssel": "offen" if run.result_code == "001" else "all",
             "FaelleAktuell": format_number(run.cases_actual),
             "FaelleNochErwartet": format_number(run.cases_expected),
             "FaellePrognose": format_number(run.cases_forecast),
-            "FaelleIntervall": interval(run.cases_lower, run.cases_upper, format_number),
             "LueckentageAktuell": format_number(run.days_actual),
             "LueckentageNochErwartet": format_number(run.days_expected),
             "LueckentagePrognose": format_number(run.days_forecast),
-            "LueckentageIntervall": interval(run.days_lower, run.days_upper, format_number),
             "ErtragAktuell": format_euro(run.revenue_actual),
             "ErtragNochErwartet": format_euro(run.revenue_expected),
             "ErtragPrognose": format_euro(run.revenue_forecast),
-            "Prognoseintervall": interval(run.revenue_lower, run.revenue_upper, format_euro),
         }
         for run in runs
     ]
@@ -71,7 +63,7 @@ def forecast_detail_grid_data(runs, current_run_id=None):
                 ("Stichtag", "Stichtag", 125),
                 ("Ankerjahr", "Ankerjahr", 110),
                 ("Sachverhalt", "Sachverhalt", 125),
-                ("Intervallniveau", "Intervallniveau", 130),
+                ("Ergebnisschlüssel", "Ergebnisschlüssel", 165),
             )
         ],
             {
@@ -81,7 +73,6 @@ def forecast_detail_grid_data(runs, current_run_id=None):
                     {"headerName": "Aktuell", "field": "FaelleAktuell", "minWidth": 125, "flex": 1, "headerClass": "header-faelle-sub"},
                     {"headerName": "Noch erwartet", "field": "FaelleNochErwartet", "minWidth": 145, "flex": 1, "headerClass": "header-faelle-sub"},
                     {"headerName": "Zum Stichtag", "field": "FaellePrognose", "minWidth": 145, "flex": 1, "headerClass": "header-faelle-sub"},
-                    {"headerName": "Prognoseintervall", "field": "FaelleIntervall", "minWidth": 180, "wrapText": False, "autoHeight": False, "headerClass": "header-faelle-sub"},
                 ],
             },
             {
@@ -91,7 +82,6 @@ def forecast_detail_grid_data(runs, current_run_id=None):
                     {"headerName": "Aktuell", "field": "LueckentageAktuell", "minWidth": 135, "flex": 1, "headerClass": "header-lueckentage-sub"},
                     {"headerName": "Noch erwartet", "field": "LueckentageNochErwartet", "minWidth": 155, "flex": 1, "headerClass": "header-lueckentage-sub"},
                     {"headerName": "Zum Stichtag", "field": "LueckentagePrognose", "minWidth": 155, "flex": 1, "headerClass": "header-lueckentage-sub"},
-                    {"headerName": "Prognoseintervall", "field": "LueckentageIntervall", "minWidth": 205, "flex": 1, "wrapText": False, "autoHeight": False, "headerClass": "header-lueckentage-sub"},
                 ],
             },
             {
@@ -101,7 +91,6 @@ def forecast_detail_grid_data(runs, current_run_id=None):
                     {"headerName": "Aktuell (€)", "field": "ErtragAktuell", "minWidth": 155, "flex": 1, "headerClass": "header-ertragswert-sub"},
                     {"headerName": "Noch erwartet (€)", "field": "ErtragNochErwartet", "minWidth": 185, "flex": 1, "headerClass": "header-ertragswert-sub"},
                     {"headerName": "Zum Stichtag (€)", "field": "ErtragPrognose", "minWidth": 180, "flex": 1, "headerClass": "header-ertragswert-sub"},
-                    {"headerName": "Prognoseintervall (€)", "field": "Prognoseintervall", "minWidth": 340, "flex": 1, "wrapText": False, "autoHeight": False, "headerClass": "header-ertragswert-sub"},
                 ],
             },
     ]
@@ -211,29 +200,12 @@ def build_anchor_forecast_figures(
     )
 
     if forecast_result and forecast_result.get("forecast") is not None:
-        interval_level = int(forecast_result.get("intervallniveau", 80))
         case_future = forecast_result.get("case_future", pd.DataFrame())
         if not case_future.empty:
             case_future = case_future[
                 (case_future["date"] >= x_start)
                 & (case_future["date"] <= target_date)
             ]
-            cases_fig.add_trace(
-                go.Scatter(
-                    x=case_future["date"], y=case_future["upper"], mode="lines",
-                    line=dict(width=0), hoverinfo="skip", showlegend=False,
-                )
-            )
-            cases_fig.add_trace(
-                go.Scatter(
-                    x=case_future["date"], y=case_future["lower"], mode="lines",
-                    line=dict(width=0), fill="tonexty",
-                    hoverinfo="skip",
-                    fillcolor="rgba(242, 142, 43, 0.18)",
-                    name=f"{interval_level}-%-Prognoseintervall",
-                    legendrank=3,
-                )
-            )
             cases_fig.add_trace(forecast_trace(case_future))
 
         future = forecast_result.get("future", pd.DataFrame())
@@ -241,22 +213,6 @@ def build_anchor_forecast_figures(
             future = future[
                 (future["date"] >= x_start) & (future["date"] <= target_date)
             ]
-            days_fig.add_trace(
-                go.Scatter(
-                    x=future["date"], y=future["upper"], mode="lines",
-                    line=dict(width=0), hoverinfo="skip", showlegend=False,
-                )
-            )
-            days_fig.add_trace(
-                go.Scatter(
-                    x=future["date"], y=future["lower"], mode="lines",
-                    line=dict(width=0), fill="tonexty",
-                    hoverinfo="skip",
-                    fillcolor="rgba(242, 142, 43, 0.18)",
-                    name=f"{interval_level}-%-Prognoseintervall",
-                    legendrank=3,
-                )
-            )
             days_fig.add_trace(forecast_trace(future))
 
     x_end = target_date
@@ -330,9 +286,9 @@ def anchor_graph_components(df_filtered, forecast_result, stichtag, selected_yea
     ]
 
 
-def forecast_values_data(dataset, result, target, year, sachverhalt, calculated_at):
+def forecast_values_data(dataset, result, target, year, sachverhalt, calculated_at, *, result_code="all"):
     rows = []
-    context = {"year": year, "sv": sachverhalt, "rows": rows}
+    context = {"year": year, "sv": sachverhalt, "rows": rows, "result_code": result_code}
     if dataset.empty:
         return context
     visible, start, end = prepare_anchor_forecast_display_data(dataset, year, target)
@@ -395,6 +351,8 @@ def forecast_value_history_rows(history, current_run_id=None, *, comparisons=Non
                 "archived": run_id != current_run_id,
                 "origin": "Aktuell" if run_id == current_run_id else "Historie",
                 "exclude_followup_reasons": exclude_reasons,
+                "result_code": snapshot.get("result_code", "all"),
+                "result_label": "offen" if snapshot.get("result_code") == "001" else "all",
                 "actual_differences": comparisons.get(run_id, {}).get(row["id"], {}),
             })
     return rows
@@ -429,6 +387,7 @@ def forecast_values_panel(saved_history=()):
         for field, label, width in (
             ("week", "Woche", 250), ("calculated", "Berechnet am", 170), ("status", "Status", 100),
             ("year", "Ankerjahr", 110), ("sv", "Sachverhalt", 125), ("origin", "Quelle", 145),
+            ("result_label", "Ergebnisschlüssel", 165),
         )
     ]
     column_defs = [
@@ -498,11 +457,11 @@ def render_forecast_tab():
     initial_result = calculate_stichtag_forecast(
         default_sachverhalt,
         str(stichtag_default),
-        80,
+        None,
         default_year,
         dataset=df_init,
     )
-    scope = {"year": default_year, "sv": default_sachverhalt, "stichtag": str(stichtag_default), "interval": 80}
+    scope = {"year": default_year, "sv": default_sachverhalt, "stichtag": str(stichtag_default), "result_code": "all"}
     detail_rows, detail_cols = forecast_detail_grid_data(load_forecast_runs())
 
     sv_options = [{"label": value, "value": value} for value in
@@ -530,11 +489,11 @@ def render_forecast_tab():
                     ),
                     html.Div(
                         [
-                            html.Label("Intervallniveau", style={"fontWeight": "bold", "color": TEXT}),
+                            html.Label("Ergebnisschlüssel", style={"fontWeight": "bold", "color": TEXT}),
                             dcc.Dropdown(
-                                id="forecast-intervallniveau",
-                                options=[{"label": f"{value} %", "value": value} for value in (80, 90, 95)],
-                                value=80, clearable=False,
+                                id="forecast-result-code",
+                                options=[{"label": "all", "value": "all"}, {"label": "offen", "value": "001"}],
+                                value="all", clearable=False,
                             ),
                         ],
                         style={**CONTROL_CARD_STYLE, "flex": "1", "minWidth": "180px"},
@@ -560,7 +519,7 @@ def render_forecast_tab():
                             ),
                             dcc.Dropdown(
                                 id="forecast-year-filter",
-                                options=[*year_options, {"label": f"Alle ab {ANALYSIS_START_YEAR}", "value": "all"}],
+                                options=year_options,
                                 value=default_year,
                                 clearable=False,
                             ),

@@ -64,7 +64,7 @@ class ForecastRunsTests(unittest.TestCase):
         ensure_forecast_runs_table()
         with database_connection(read_only=True) as connection:
             columns = connection.execute("PRAGMA table_info('forecast_runs')").fetchall()
-        self.assertEqual([column[1] for column in columns], [field.name for field in fields(ForecastRun)])
+        self.assertEqual([column[1] for column in columns], [field.name for field in fields(ForecastRun) if field.name != "result_code"])
         types = {column[1]: column[2] for column in columns}
         self.assertEqual(types["revenue_forecast"], "DECIMAL(18,2)")
         self.assertEqual(types["euro_per_day"], "DECIMAL(10,2)")
@@ -139,6 +139,7 @@ class ForecastRunsTests(unittest.TestCase):
                     "/BIC/YBWRIPL": ipl, "/BIC/YBWRFTAGE": days,
                     "/BIC/YBWRAVON": "2025-01-01", "/BIC/YBWRABIS": "2025-12-31",
                     "/BIC/YBWRELAD": elad, "/BIC/YBWRWVGRD": reason,
+                    "/BIC/YBWRERGBN": "001" if case_id in ("1", "3") else "003",
                 }
                 for case_id, elad, days, reason in rows
             ]
@@ -156,6 +157,8 @@ class ForecastRunsTests(unittest.TestCase):
         check = prepare_next_load_check(run)
         self.assertEqual(check, (date(2025, 10, 6), date(2025, 10, 13), 2, 810))
         save_forecast_run(run, load_check=check)
+        open_run = replace(self.make_run(), created_at=run.created_at, result_code="001")
+        save_forecast_run(open_run, {"year": 2025, "sv": "000", "rows": []}, load_check=check)
         self.assertTrue(load_forecast_checks("000")["actual_ipl"].isna().all())
 
         import_sap("20251013", [("3", "2025-10-13", 25, None)])
@@ -167,7 +170,9 @@ class ForecastRunsTests(unittest.TestCase):
             ("5", "2025-10-13", 200, "106"), ("6", "2025-10-06", 300, None),
         ])
         import_sap("20251021", [("3", "2025-10-13", 900, None)])
-        result = load_forecast_checks("000")
+        result = load_forecast_checks("000", result_code="all")
+        open_result = load_forecast_checks("000", result_code="001").iloc[0]
+        self.assertEqual((open_result["actual_cases"], open_result["actual_days"]), (1, 25))
         row = result.iloc[0]
         self.assertEqual(row["actual_ipl"].date(), date(2025, 10, 20))
         scope = {"year": 2025, "stichtag": self.target.isoformat(), "interval": .90}
@@ -360,7 +365,7 @@ class ForecastRunsTests(unittest.TestCase):
         callback = next(entry for key, entry in app.callback_map.items()
                         if "forecast-cases-graph.figure@" in key)
         self.assertEqual([item["id"] for item in callback["inputs"]], [
-            "forecast-sachverhalt", "forecast-year-filter", "forecast-stichtag", "forecast-intervallniveau",
+            "forecast-sachverhalt", "forecast-year-filter", "forecast-stichtag", "forecast-result-code",
         ])
         preview = callback["callback"].__wrapped__
         with (
@@ -368,10 +373,10 @@ class ForecastRunsTests(unittest.TestCase):
                   return_value=(pd.DataFrame(), self.calculation)),
             patch("pack.ui.callbacks.build_anchor_forecast_figures", return_value=("cases", "days")),
         ):
-            cases, _title, message, scope, _note, days = preview("000", 2025, self.target.isoformat(), 90)
+            cases, _title, message, scope, _note, days = preview("000", 2025, self.target.isoformat(), "001")
         self.assertEqual((cases, days), ("cases", "days"))
         self.assertEqual(message, "")
-        self.assertEqual(scope, {"year": 2025, "sv": "000", "stichtag": self.target.isoformat(), "interval": 90})
+        self.assertEqual(scope, {"year": 2025, "sv": "000", "stichtag": self.target.isoformat(), "result_code": "001"})
         self.assertEqual(load_forecast_runs(), [])
         self.assertEqual(load_forecast_value_history(), [])
         self.assertTrue(load_forecast_checks("000").empty)
@@ -383,7 +388,7 @@ class ForecastRunsTests(unittest.TestCase):
                         if any(item["id"] == "forecast-calculate-btn" for item in entry["inputs"]))
         self.assertEqual(callback["inputs"], [{"id": "forecast-calculate-btn", "property": "n_clicks"}])
         calculate = callback["callback"].__wrapped__
-        args = ("form", "tab-anchor-forecast", "000", 2025, self.target.isoformat(), 90)
+        args = ("form", "tab-anchor-forecast", "000", 2025, self.target.isoformat(), "001")
 
         with (
             patch("pack.ui.callbacks.prepare_anchor_forecast_plot_dataset"),
@@ -400,6 +405,7 @@ class ForecastRunsTests(unittest.TestCase):
             self.assertNotEqual(first[3], second[3])
             self.assertEqual(second[2][0]["run_id"], second[3])
             self.assertTrue(second[2][0]["is_current"])
+            self.assertEqual(second[2][0]["Ergebnisschlüssel"], "offen")
             self.assertEqual(second[4], CURRENT_RUN_MESSAGE)
             self.assertEqual(load_forecast_value_comparisons(), {first[3]: {}, second[3]: {}})
             with patch("pack.ui.callbacks.save_forecast_run", side_effect=RuntimeError("write failed")):

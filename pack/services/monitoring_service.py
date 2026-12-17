@@ -80,13 +80,13 @@ def get_monitoring_chart_data(
         df = load_raw_weekly_data("all")
         if df.empty:
             return pd.DataFrame(
-                columns=["x", "TAGEN", "Kalendertage", "Vollstaendige_Woche"]
+                columns=["x", "TAGEN", "DATENSAETZE", "ERGEBNISSE", "Kalendertage", "Vollstaendige_Woche"]
             )
         df = df[df["IPL_dt"].dt.year == selected_year].copy()
         df = df.rename(columns={"IPL_dt": "x"})
         df["Kalendertage"] = 7
         df["Vollstaendige_Woche"] = True
-        return df[["x", "TAGEN", "Kalendertage", "Vollstaendige_Woche"]]
+        return df[["x", "TAGEN", "DATENSAETZE", "ERGEBNISSE", "Kalendertage", "Vollstaendige_Woche"]]
 
     date_filter, params = monitoring_date_filter(selected_year, date_basis)
     source = monitoring_archive_table()
