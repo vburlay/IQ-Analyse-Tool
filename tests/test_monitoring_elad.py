@@ -24,7 +24,7 @@ class MonitoringEladTests(unittest.TestCase):
             ("offen", "2 · 40,0%"), ("Fami erfasst", "1 · 20,0%"), ("Ohne Zuordnung", "2 · 40,0%"),
         ])
 
-    def test_ipl_archive_keeps_prior_deliveries_and_refreshes_same_date(self):
+    def test_ipl_archive_preserves_absent_dates_and_refreshes_all_imported_dates(self):
         record = {
             **dict.fromkeys(RAW_BESTAND_COLUMNS),
             "/BIC/YBWRIQIQ": "RSA", "/BIC/YBWRSEL": "4.15.1",
@@ -68,6 +68,22 @@ class MonitoringEladTests(unittest.TestCase):
                 _, days, _, _, _, count = get_monitoring_dso_page(2026, "anchor", "01a", 0, field="offen")
                 self.assertEqual((days, count), (25, 2))
                 self.assertTrue(get_monitoring_chart_data(2025, "anchor").empty)
+                for delivery in (
+                    [("20261205", "old-only"), ("20261205", "current"),
+                     ("20261213", "old-only"), ("20261213", "current")],
+                    [("20261205", "current"), ("20261213", "current"), ("20261220", "newest")],
+                ):
+                    source = pd.DataFrame([
+                        {**record, "/BIC/YBWRIPL": ipl, "/B99/S_BWPKKD": case, "/BIC/YBWRFTAGE": 10}
+                        for ipl, case in delivery
+                    ])
+                    with patch("pack.hana_import._load_hana_frame", return_value=source):
+                        refresh_from_hana("test", "test")
+
+                chart = get_monitoring_chart_data(2026, "ipl")
+                self.assertEqual(chart["x"].dt.strftime("%Y%m%d").tolist(),
+                                 ["20261123", "20261130", "20261205", "20261213", "20261220"])
+                self.assertEqual(chart["DATENSAETZE"].tolist(), [1, 1, 1, 1, 1])
                 clear_local_database()
                 self.assertTrue(get_monitoring_chart_data(2026, "ipl").empty)
 

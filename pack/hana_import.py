@@ -104,16 +104,16 @@ def validate_raw_bestand(data: pd.DataFrame) -> pd.DataFrame:
     return validated
 
 
-def _preserve_ipl_snapshots(connection, *, update_latest=False):
+def _preserve_ipl_snapshots(connection, *, replace_imported_dates=False):
     ipl = '"/BIC/YBWRIPL"'
     connection.execute(f"""
         CREATE TABLE IF NOT EXISTS "{TABLE_IPL_HISTORY}" AS
         SELECT * FROM "{TABLE_RAW}" WHERE FALSE
     """)
-    if update_latest:
+    if replace_imported_dates:
         connection.execute(f"""
             DELETE FROM "{TABLE_IPL_HISTORY}"
-            WHERE {ipl} = (SELECT MAX({ipl}) FROM "{TABLE_RAW}")
+            WHERE {ipl} IN (SELECT DISTINCT {ipl} FROM "{TABLE_RAW}" WHERE {ipl} IS NOT NULL)
         """)
     connection.execute(f"""
         INSERT INTO "{TABLE_IPL_HISTORY}" BY NAME
@@ -163,7 +163,7 @@ def _replace_raw_data(data: pd.DataFrame, *, sap_refresh=False) -> None:
                 connection.execute(f"INSERT INTO {HANA_CONTROL_TABLE} VALUES (?, ?)", controls)
             connection.execute(SCHEMA)
             connection.execute("DELETE FROM forecast_value_comparisons")
-            _preserve_ipl_snapshots(connection, update_latest=sap_refresh)
+            _preserve_ipl_snapshots(connection, replace_imported_dates=sap_refresh)
             if sap_refresh:
                 record_next_load_actuals(connection)
             connection.commit()
