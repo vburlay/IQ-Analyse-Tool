@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 
 from pack.data_access import (
-    SAP_DAYS,
+    ANCHOR_YEAR_DAYS,
     load_anchor_cohort_case_data,
     load_anchor_cohort_weekly_data,
 )
@@ -18,7 +18,7 @@ def prepare_anchor_forecast_plot_dataset(
     *,
     exclude_followup_reasons: bool = False,
     result_code: str = "all",
-    days_method: str = SAP_DAYS,
+    days_method: str = ANCHOR_YEAR_DAYS,
 ) -> pd.DataFrame:
     """Build a cumulative series for unique anchor-overlap cases by Ladedatum."""
     if not sachverhalt:
@@ -86,7 +86,7 @@ def calculate_anchor_weekly_diagnostics(
         "cumulative_ratio_standard_deviation": float(cumulative_ratio.std()),
     }
 
-    cases = load_anchor_cohort_case_data(sachverhalt, anchor_year)
+    cases = load_anchor_cohort_case_data(sachverhalt, anchor_year, days_method=ANCHOR_YEAR_DAYS)
     individual = cases["lueckentage"].dropna()
     individual_statistics = {
         "anzahl": int(individual.count()),

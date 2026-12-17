@@ -8,6 +8,13 @@ from pack.ui.quality import overview_content
 
 
 class QualityTests(unittest.TestCase):
+    def test_import_summary_uses_calculated_days(self):
+        row = self.row(**{"/BIC/YBWRAVON": "2024-12-30", "/BIC/YBWRABIS": "2025-01-03",
+                          "/BIC/YBWRFTAGE": "999"})
+        report = build_quality_report(pd.DataFrame([row]), hana_controls=(1, 999))
+        check = next(c for c in report.checks if c["id"] == "hana_reconciliation")
+        self.assertIn("1 Zeilen und 5 Lückentagen.", check["Auswirkung"])
+
     def test_history_gaps_and_group_freshness(self):
         rows = [
             self.row(**{"/BIC/YBWRELAD": "2025-01-06", "/BIC/YBWRIPL": "20250106"}),

@@ -287,7 +287,7 @@ def anchor_graph_components(df_filtered, forecast_result, stichtag, selected_yea
     ]
 
 
-def forecast_values_data(dataset, result, target, year, sachverhalt, calculated_at, *, result_code="all", days_method=SAP_DAYS):
+def forecast_values_data(dataset, result, target, year, sachverhalt, calculated_at, *, result_code="all", days_method=ANCHOR_YEAR_DAYS):
     rows = []
     context = {"year": year, "sv": sachverhalt, "rows": rows, "result_code": result_code, "days_method": days_method}
     if dataset.empty:

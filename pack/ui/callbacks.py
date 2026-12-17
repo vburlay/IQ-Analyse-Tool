@@ -67,7 +67,7 @@ def forecast_parameters(sachverhalt, year, stichtag, result_code):
 
 def calculate_forecast_for_scope(sachverhalt, year, target, result_code):
     dataset = prepare_anchor_forecast_plot_dataset(
-        sachverhalt, year, result_code=result_code, days_method=SAP_DAYS if year == "all" else ANCHOR_YEAR_DAYS,
+        sachverhalt, year, result_code=result_code, days_method=ANCHOR_YEAR_DAYS,
     )
     return dataset, calculate_stichtag_forecast(sachverhalt, target.isoformat(), None, year, dataset=dataset)
 
@@ -751,7 +751,7 @@ def register_callbacks(app):
             start, end = figure["layout"]["xaxis"]["range"]
             return build_severity_section(
                 scope["sv"], scope["year"], start=start, end=end, result_code=scope.get("result_code", "all"),
-                days_method=SAP_DAYS if scope["year"] == "all" else ANCHOR_YEAR_DAYS,
+                days_method=ANCHOR_YEAR_DAYS,
             )
         except Exception:
             logging.exception("Weekly case severity diagnostics failed")
@@ -898,7 +898,7 @@ def register_callbacks(app):
                     cases_figure, days_figure = build_anchor_forecast_figures(dataset, result, target.isoformat(), year)
                     values = forecast_values_data(
                         dataset, result, target.isoformat(), year, sachverhalt, run.created_at,
-                        result_code=result_code, days_method=SAP_DAYS if year == "all" else ANCHOR_YEAR_DAYS,
+                        result_code=result_code, days_method=ANCHOR_YEAR_DAYS,
                     )
                     load_check = prepare_next_load_check(run, dataset, result)
                     history = save_forecast_run(run, values, load_check=load_check)

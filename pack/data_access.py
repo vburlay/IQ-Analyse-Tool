@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from datetime import date
 from threading import RLock
 import time
 from typing import Any, Optional
@@ -41,13 +42,19 @@ FTAG_LABEL = "Lückentage im Ankerjahr (berechnet)"
 SAP_DAYS_COLUMN = "/BIC/YBWRFTAGE"
 
 
+def anchor_year_bounds(year):
+    if year in (None, "all"):
+        return ANALYSIS_START_YEAR, date.today().year
+    return int(year), int(year)
+
+
 def anchor_ftag_sql(year):
-    year = int(year)
+    first_year, last_year = anchor_year_bounds(year)
     start = 'TRY_CAST("/BIC/YBWRAVON" AS DATE)'
     end = 'TRY_CAST("/BIC/YBWRABIS" AS DATE)'
     return f"""CASE WHEN {start} IS NOT NULL AND {end} IS NOT NULL THEN
-        GREATEST(0, DATE_DIFF('day', GREATEST({start}, DATE '{year:04d}-01-01'),
-                              LEAST({end}, DATE '{year:04d}-12-31')) + 1)
+        GREATEST(0, DATE_DIFF('day', GREATEST({start}, DATE '{first_year:04d}-01-01'),
+                              LEAST({end}, DATE '{last_year:04d}-12-31')) + 1)
     END"""
 
 

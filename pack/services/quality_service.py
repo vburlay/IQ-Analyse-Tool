@@ -4,10 +4,11 @@ from datetime import date, timedelta
 from functools import lru_cache
 from pathlib import Path
 
+import duckdb
 import pandas as pd
 
 from pack.config import ANALYSIS_START_YEAR, CASE_KEY_COLUMNS, DB_PATH, MSD_COLUMN, RAW_BESTAND_COLUMNS
-from pack.data_access import database_connection
+from pack.data_access import anchor_ftag_sql, database_connection
 
 KEY = list(CASE_KEY_COLUMNS)
 DATES = ["/BIC/YBWRAVON", "/BIC/YBWRABIS", "/BIC/YBWRELAD", "/BIC/YBWRIPL"]
@@ -325,7 +326,13 @@ def build_quality_report(source, year="all", sachverhalt="all", hana_controls=No
         "Die Anzahl vorhandener Datensätze allein bestätigt keine vollständige Auslieferung.", [])
     checks[-1]["Status"] = "Nicht geprüft"
     if hana_controls is not None:
-        row_count, day_sum = hana_controls
+        row_count, _ = hana_controls
+        # The import summary covers the entire import, independent of UI filters.
+        with duckdb.connect() as db:
+            db.register("import_dates", source[DATES[:2]])
+            day_sum = db.execute(
+                f"SELECT COALESCE(SUM({anchor_ftag_sql('all')}), 0) FROM import_dates"
+            ).fetchone()[0]
         formatted_days = f"{day_sum:,.6f}".rstrip("0").rstrip(".").translate(str.maketrans(",.", ".,"))
         checks[-1]["Status"] = "Bestätigt"
         checks[-1]["Auswirkung"] = (

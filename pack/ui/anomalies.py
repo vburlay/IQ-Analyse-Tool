@@ -5,7 +5,7 @@ import plotly.graph_objects as go
 from dash import dcc, html
 
 from pack.config import EURO_PER_LUECKENTAG, MSD_COLUMN, RAW_BESTAND_DISPLAY_COLUMNS
-from pack.data_access import ANCHOR_YEAR_DAYS, FTAG_LABEL, SAP_DAYS, load_anchor_cohort_case_data
+from pack.data_access import ANCHOR_YEAR_DAYS, FTAG_LABEL, load_anchor_cohort_case_data
 from pack.ui.components import make_grid
 from pack.ui.styles import BG_COLOR
 
@@ -55,7 +55,7 @@ def weekly_case_severity(cases, start=None, end=None):
     return weekly
 
 
-def build_severity_section(sachverhalt, year, start=None, end=None, *, exclude_followup_reasons=False, result_code="all", days_method=SAP_DAYS):
+def build_severity_section(sachverhalt, year, start=None, end=None, *, exclude_followup_reasons=False, result_code="all", days_method=ANCHOR_YEAR_DAYS):
     cases = load_anchor_cohort_case_data(sachverhalt, year, exclude_followup_reasons=exclude_followup_reasons, result_code=result_code, days_method=days_method)
     weekly = weekly_case_severity(cases, start=start, end=end)
     if weekly.empty:
