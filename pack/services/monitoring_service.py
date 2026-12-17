@@ -75,6 +75,12 @@ def get_monitoring_chart_data(
         cases = load_anchor_monitoring_cases(selected_year) if anchor_cases is None else anchor_cases
         week = pd.to_datetime(cases["first_load"]).dt.to_period("W-SUN").dt.start_time
         chart = cases.groupby(week).agg(TAGEN=("days", "sum"), Kalendertage=("first_load", "nunique"))
+        codes = cases["Ergebnis"].astype("string").fillna("").str.strip()
+        by_result = cases.groupby([week, codes])["days"].sum()
+        chart["ERGEBNISSE"] = [
+            json.dumps({code: int(value) for code, value in group.droplevel(0).items()})
+            for _, group in by_result.groupby(level=0)
+        ]
         chart["Vollstaendige_Woche"] = chart["Kalendertage"].eq(7)
         return chart.rename_axis("x").reset_index()
     if date_basis == "ipl":
@@ -92,13 +98,24 @@ def get_monitoring_chart_data(
     source = monitoring_archive_table()
     df = duck_query_df(
         f'''
-        SELECT
-            MIN(CAST("/BIC/YBWRELAD" AS DATE)) AS x,
-            SUM({anchor_ftag_sql(selected_year)}) AS TAGEN,
-            COUNT(DISTINCT CAST("/BIC/YBWRELAD" AS DATE)) AS Kalendertage
-        FROM "{source}"
-        WHERE {date_filter}
-        GROUP BY DATE_TRUNC('week', CAST("/BIC/YBWRELAD" AS DATE))
+        WITH loads AS (
+            SELECT CAST("/BIC/YBWRELAD" AS DATE) AS loaded,
+                   COALESCE(TRIM(CAST("/BIC/YBWRERGBN" AS VARCHAR)), '') AS code,
+                   {anchor_ftag_sql(selected_year)} AS days
+            FROM "{source}"
+            WHERE {date_filter}
+        ), weekly AS (
+            SELECT *, DATE_TRUNC('week', loaded) AS monday,
+                   COUNT(DISTINCT loaded) OVER (PARTITION BY DATE_TRUNC('week', loaded)) AS dates
+            FROM loads
+        ), categories AS (
+            SELECT monday, code, MIN(loaded) AS first_date, MAX(dates) AS dates,
+                   COALESCE(SUM(days), 0) AS days
+            FROM weekly GROUP BY monday, code
+        )
+        SELECT MIN(first_date) AS x, SUM(days) AS TAGEN, MAX(dates) AS Kalendertage,
+               to_json(map(list(code), list(days))) AS ERGEBNISSE
+        FROM categories GROUP BY monday
         ORDER BY 1
         ''',
         params,

@@ -397,10 +397,12 @@ def register_callbacks(app):
     )
     def show_monitoring_ipl_tooltip(hover, date_basis, view):
         points = (hover or {}).get("points", [])
-        if date_basis != "ipl" or view != "graphs" or not points:
+        if view != "graphs" or not points:
             return False, no_update, no_update
         point = points[0]
-        if not point.get("bbox") or len(point.get("customdata") or []) != 2:
+        data = point.get("customdata") or []
+        matches = len(data) == 2 if date_basis == "ipl" else len(data) == 4 and data[3] == date_basis
+        if not point.get("bbox") or not matches:
             return False, no_update, no_update
         content = ipl_result_tooltip(point)
         return bool(content), point["bbox"], content

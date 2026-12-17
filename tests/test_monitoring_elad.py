@@ -1,3 +1,4 @@
+import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -24,6 +25,25 @@ class MonitoringEladTests(unittest.TestCase):
         self.assertEqual([(item.children[1].children, item.children[2].children) for item in legend], [
             ("offen", "2 · 40,0%"), ("Fami erfasst", "1 · 20,0%"), ("Ohne Zuordnung", "2 · 40,0%"),
         ])
+
+    def test_weekly_tooltip_uses_calculated_days(self):
+        for basis in ("elad", "anchor"):
+            trace = build_monitoring_main_fig(2026, basis).data[0]
+            self.assertEqual(trace.hoverinfo, "none")
+            for value, data in zip(trace.y, trace.customdata):
+                if pd.isna(value):
+                    continue
+                start, end, raw, mode = data
+                self.assertEqual(mode, basis)
+                self.assertEqual(sum(json.loads(raw).values()), value)
+                tooltip = ipl_result_tooltip({"customdata": data})
+                title = tooltip.children[0].children if value else tooltip.children
+                total = f"{int(value):,}".replace(",", ".")
+                self.assertEqual(title, f"{start} – {end} · {total} Lückentage")
+
+    def test_zero_days_have_no_pie(self):
+        tooltip = ipl_result_tooltip({"customdata": ["01.01.2026", "04.01.2026", '{"001":0}', "elad"]})
+        self.assertEqual(tooltip.children, "01.01.2026 – 04.01.2026 · 0 Lückentage")
 
     def test_ipl_archive_preserves_absent_dates_and_refreshes_all_imported_dates(self):
         record = {

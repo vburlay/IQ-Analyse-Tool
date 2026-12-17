@@ -64,12 +64,10 @@ def build_monitoring_main_fig(
             customdata=list(zip(
                 period_start.dt.strftime("%d.%m.%Y"),
                 period_end.dt.strftime("%d.%m.%Y"),
+                plot_df["ERGEBNISSE"].fillna("{}"),
+                [date_basis] * len(plot_df),
             )),
-            hovertemplate=(
-                "Zeitraum: %{customdata[0]} – %{customdata[1]}<br>"
-                "<b>Lückentage: %{y:,.0f}</b>"
-                "<extra></extra>"
-            ),
+            hoverinfo="none",
         )
 
     fig.update_layout(
@@ -117,7 +115,13 @@ RESULT_PIE_COLORS = ("#386cb0", "#148171", "#64852a", "#ba553e", "#8658a6",
 
 
 def ipl_result_tooltip(point):
-    ipl, raw_counts = point["customdata"]
+    data = point["customdata"]
+    if len(data) == 2:
+        ipl, raw_counts = data
+        period, unit = f"IPL {ipl}", "Datensätze"
+    else:
+        start, end, raw_counts, _ = data
+        period, unit = f"{start} – {end}", "Lückentage"
     counts = json.loads(raw_counts)
     total = sum(counts.values())
     categories = [(label, counts.get(code, 0), color)
@@ -141,10 +145,10 @@ def ipl_result_tooltip(point):
             html.Strong(detail),
         ]))
     if not stops:
-        return None
+        return html.Strong(f"{period} · 0 {unit}")
     formatted_total = f"{total:,}".replace(",", ".")
     return html.Div([
-        html.Strong(f"IPL {ipl} · {formatted_total} Datensätze"),
+        html.Strong(f"{period} · {formatted_total} {unit}"),
         html.Div([
             html.Div(className="monitoring-ipl-pie",
                      style={"background": f"conic-gradient({', '.join(stops)})"}, **{"aria-hidden": "true"}),
