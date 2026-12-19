@@ -165,14 +165,12 @@ def monitoring_chart_labels(year, date_basis):
         selected_year = int(year) if year is not None else date.today().year
         return (
             f"Berechnete Lückentage im Ankerjahr {selected_year}",
-            "Je Datensatz zählen die Kalendertage des Ankerzeitraums im gewählten Jahr. "
-            "Gruppierung nach Woche der ersten Ladung.",
+            None,
         )
     selected_year = int(year) if year is not None else date.today().year
     return (
         f"Berechnete Lückentage im Jahr {selected_year} nach Woche der ersten Ladung",
-        "Je Datensatz zählen die Kalendertage des Ankerzeitraums im gewählten Jahr. "
-        "Wochen ohne Datensätze erscheinen als Lücken in der Linie.",
+        None,
     )
 
 
