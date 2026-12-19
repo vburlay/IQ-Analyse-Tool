@@ -575,12 +575,12 @@ def render_forecast_tab():
                 html.Details([
                     html.Summary(
                         "Neue Fälle mit auffälligen Lückentagen",
-                        style={**SUBTITLE_STYLE, "fontSize": "18px", "cursor": "pointer"},
+                        style={**SUBTITLE_STYLE, "fontSize": "18px", "cursor": "pointer", "marginBottom": 0},
                     ),
                     html.Div(id="forecast-severity-content", style=CHART_CARD_STYLE),
                 ], id="forecast-severity-details", open=False),
                 ipl_comparison_panel(year_options, sv_options),
-            ], style=SECTION_STYLE),
+            ], className="forecast-actions", style=SECTION_STYLE),
 
             html.Div(
                 [

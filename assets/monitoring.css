@@ -962,3 +962,64 @@
     height: 9px;
     border-radius: 50%;
 }
+
+.pivot-calculation-cell { cursor: pointer; }
+.pivot-calculation {
+    position: fixed;
+    z-index: 2000;
+    box-sizing: border-box;
+    width: min(374px, calc(100vw - 32px));
+    padding: 14px 16px;
+    background: white;
+    color: #293d51;
+    border: 1px solid #d5e0eb;
+    border-radius: 8px;
+    box-shadow: 0 5px 18px #21375026;
+    font: 14px/1.45 Arial, sans-serif;
+    font-variant-numeric: tabular-nums;
+    white-space: normal;
+}
+.pivot-calculation-heading, .pivot-calculation-line, .pivot-calculation-total {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+}
+.pivot-calculation-heading strong { font-size: 16px; }
+.pivot-calculation-heading span, .pivot-calculation-formula { color: #52677b; }
+.pivot-calculation-formula { margin: 5px 0 9px; }
+.pivot-calculation-line { padding: 1px 0; }
+.pivot-calculation-total {
+    margin-top: 10px;
+    padding-top: 9px;
+    border-top: 1px solid #dae4ed;
+    color: #075f98;
+}
+.pivot-calculation-total strong { font-size: 16px; }
+
+.forecast-actions {
+    position: relative;
+}
+
+.forecast-actions summary {
+    margin-right: 145px;
+    line-height: 34px;
+}
+
+.forecast-actions #ipl-compare-open {
+    position: absolute;
+    top: 0;
+    right: 0;
+    margin: 0;
+    min-height: 34px;
+}
+
+.forecast-actions details[open] > summary {
+    padding-bottom: 12px;
+}
+
+@media (max-width: 560px) {
+    .forecast-actions summary { margin-right: 0; line-height: 1.4; }
+    .forecast-actions #ipl-compare-open { position: static; margin-top: 8px; }
+    .forecast-actions > div { display: flex; justify-content: flex-end; }
+}

@@ -359,6 +359,13 @@ def monitoring_pivot(aggregated):
             definition["headerClass"] = "pivot-highlighted-header"
         else:
             definition["headerClass"] = "pivot-summary-header"
+            definition["cellRenderer"] = "PivotCalculation"
+            definition["cellClass"] = "pivot-calculation-cell"
+            definition["cellRendererParams"] = {
+                "categories": category_columns,
+                "earnings": [RESULT_LABELS[code] for code in ERTRAG_CODES],
+                "rate": EURO_PER_LUECKENTAG,
+            }
         return definition
 
     column_defs = [
