@@ -1006,4 +1006,10 @@
 }
 
 .monitoring-view-heading #ipl-compare-open { margin: 0; }
-.monitoring-view-heading:has(> [hidden] + [hidden] + [hidden]) { display: none; }
+
+.ag-theme-alpine .ag-header-group-cell.pivot-forecast-header,
+.ag-theme-alpine .ag-header-cell.pivot-forecast-header {
+    background-color: #eee9fa !important;
+    color: #49396e !important;
+    font-weight: 650;
+}

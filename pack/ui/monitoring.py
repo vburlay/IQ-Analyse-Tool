@@ -160,10 +160,7 @@ def ipl_result_tooltip(point):
 
 def monitoring_chart_labels(year, date_basis):
     if date_basis == "ipl":
-        return (
-            "Geladene Datensätze je IPL",
-            "Jeder Punkt zeigt die Anzahl geladener Datensätze mit diesem IPL-Datum.",
-        )
+        return "Geladene Datensätze je IPL", None
     if date_basis == "anchor":
         selected_year = int(year) if year is not None else date.today().year
         return (
@@ -321,14 +318,12 @@ def render_monitoring_tab():
                 ],
                 style=SECTION_STYLE,
             ),
-            html.Div([
-                html.Div(chart_title, id="monitoring-chart-title", style={**SUBTITLE_STYLE, "marginBottom": 0}),
-                html.Div("Kreuztabelle", id="monitoring-table-title", hidden=True,
-                         style={**SUBTITLE_STYLE, "marginBottom": 0}),
-                html.Div(ipl_comparison_panel(year_options, sv_options), id="monitoring-ipl-actions", hidden=True),
-            ], className="monitoring-view-heading", style={**SECTION_STYLE, "marginBottom": "12px"}),
             html.Div(
                 [
+                    html.Div([
+                        html.Div(chart_title, id="monitoring-chart-title", style={**SUBTITLE_STYLE, "marginBottom": 0}),
+                        html.Div(ipl_comparison_panel(year_options, sv_options), id="monitoring-ipl-actions", hidden=True),
+                    ], className="monitoring-view-heading", style={"marginBottom": "12px"}),
                     html.Div(
                         chart_description,
                         id="monitoring-chart-description",

@@ -158,11 +158,12 @@ def register_ipl_comparison_callbacks(app):
         Output("ipl-compare-sv", "value"), Output("ipl-compare-year", "value"),
         Output("ipl-compare-run", "disabled"),
         Input("ipl-compare-open", "n_clicks"), Input("ipl-compare-close", "n_clicks"),
-        Input("monitoring-date-basis", "value"), State("monitoring-year-filter", "value"),
+        Input("monitoring-date-basis", "value"), Input("monitoring-view", "value"),
+        State("monitoring-year-filter", "value"),
         prevent_initial_call=True,
     )
-    def open_comparison(_open, _close, basis, year):
-        if ctx.triggered_id != "ipl-compare-open" or basis != "ipl":
+    def open_comparison(_open, _close, basis, view, year):
+        if ctx.triggered_id != "ipl-compare-open" or basis != "ipl" or view != "graphs":
             return False, *(no_update,) * 7
         try:
             dates = list_ipl_dates()

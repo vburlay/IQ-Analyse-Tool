@@ -260,10 +260,10 @@ def get_monitoring_grid_data(
             date_params,
         )
 
-    return monitoring_pivot(aggregated)
+    return monitoring_pivot(aggregated, show_forecast=date_basis == "anchor")
 
 
-def monitoring_pivot(aggregated):
+def monitoring_pivot(aggregated, *, show_forecast=False):
     category_columns = [
         "FIM erfasst",
         "Fami erfasst",
@@ -395,4 +395,17 @@ def monitoring_pivot(aggregated):
             ]
         ],
     ]
+    if show_forecast:
+        placeholders = []
+        for field, label in (("forecast_days", "Lückentage"), ("forecast_revenue", "Ertragswert (€)")):
+            display_df[field] = "—"
+            placeholders.append({
+                "field": field, "headerName": label, "minWidth": 165,
+                "headerClass": "pivot-forecast-header", "cellStyle": total_row_style,
+                "cellClass": "ag-right-aligned-cell", "sortable": False, "filter": False,
+            })
+        column_defs.append({
+            "headerName": "Prognose zum Stichtag", "headerClass": "pivot-forecast-header",
+            "marryChildren": True, "children": placeholders,
+        })
     return display_df.to_dict("records"), column_defs
