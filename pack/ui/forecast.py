@@ -10,7 +10,6 @@ from pack.forecast_runs import ALL_ANCHOR_YEARS, load_forecast_runs
 from pack.config import ANALYSIS_START_YEAR, RAW_BESTAND_DISPLAY_COLUMNS
 from pack.ui.styles import *
 from pack.ui.forecast_checks import forecast_check_panel
-from pack.ui.ipl_comparison import ipl_comparison_panel
 from pack.ui.components import (
     section_title,
     make_grid,
@@ -575,12 +574,11 @@ def render_forecast_tab():
                 html.Details([
                     html.Summary(
                         "Neue Fälle mit auffälligen Lückentagen",
-                        style={**SUBTITLE_STYLE, "fontSize": "18px", "cursor": "pointer", "marginBottom": 0},
+                        style={**SUBTITLE_STYLE, "fontSize": "18px", "cursor": "pointer"},
                     ),
                     html.Div(id="forecast-severity-content", style=CHART_CARD_STYLE),
                 ], id="forecast-severity-details", open=False),
-                ipl_comparison_panel(year_options, sv_options),
-            ], className="forecast-actions", style=SECTION_STYLE),
+            ], style=SECTION_STYLE),
 
             html.Div(
                 [

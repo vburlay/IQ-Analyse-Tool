@@ -158,11 +158,11 @@ def register_ipl_comparison_callbacks(app):
         Output("ipl-compare-sv", "value"), Output("ipl-compare-year", "value"),
         Output("ipl-compare-run", "disabled"),
         Input("ipl-compare-open", "n_clicks"), Input("ipl-compare-close", "n_clicks"),
-        State("forecast-sachverhalt", "value"), State("forecast-year-filter", "value"),
+        Input("monitoring-date-basis", "value"), State("monitoring-year-filter", "value"),
         prevent_initial_call=True,
     )
-    def open_comparison(_open, _close, sv, year):
-        if ctx.triggered_id == "ipl-compare-close":
+    def open_comparison(_open, _close, basis, year):
+        if ctx.triggered_id != "ipl-compare-open" or basis != "ipl":
             return False, *(no_update,) * 7
         try:
             dates = list_ipl_dates()
@@ -170,7 +170,7 @@ def register_ipl_comparison_callbacks(app):
             logging.exception("Could not read IPL dates from the current SAP delivery")
             dates = []
         options = _options((value, _date(value)) for value in dates)
-        return True, options, dates[1] if len(dates) >= 2 else None, options, next(iter(dates), None), sv, year, len(dates) < 2
+        return True, options, dates[1] if len(dates) >= 2 else None, options, next(iter(dates), None), "all", year, len(dates) < 2
 
     @app.callback(
         Output("ipl-compare-result", "data"),

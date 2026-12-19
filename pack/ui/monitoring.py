@@ -9,6 +9,7 @@ from dash import html, dcc
 from pack.data_access import FTAG_LABEL
 from pack.config import ANALYSIS_START_YEAR, RAW_BESTAND_DISPLAY_COLUMNS
 from pack.ui.styles import *
+from pack.ui.ipl_comparison import ipl_comparison_panel
 from pack.ui.components import (
     kpi_card,
     make_grid,
@@ -183,6 +184,10 @@ def monitoring_heading(stand):
 
 
 def render_monitoring_tab():
+    year_options = [{"label": str(year), "value": year}
+                    for year in range(date.today().year, ANALYSIS_START_YEAR - 1, -1)]
+    sv_options = [{"label": sv, "value": sv} for sv in
+                  ("000", "004", "005", "01a", "01b", "01c", "04a", "04b", "04c", "all")]
     date_basis = "elad"
 
     monitoring_rows, monitoring_cols = get_monitoring_grid_data(
@@ -265,10 +270,7 @@ def render_monitoring_tab():
                             dcc.Dropdown(
                                 id="monitoring-year-filter",
                                 className="monitoring-year-dropdown",
-                                options=[
-                                    {"label": str(year), "value": year}
-                                    for year in range(date.today().year, ANALYSIS_START_YEAR - 1, -1)
-                                ],
+                                options=year_options,
                                 value=date.today().year,
                                 placeholder="Ankerjahr",
                                 clearable=False,
@@ -319,13 +321,14 @@ def render_monitoring_tab():
                 ],
                 style=SECTION_STYLE,
             ),
+            html.Div([
+                html.Div(chart_title, id="monitoring-chart-title", style={**SUBTITLE_STYLE, "marginBottom": 0}),
+                html.Div("Kreuztabelle", id="monitoring-table-title", hidden=True,
+                         style={**SUBTITLE_STYLE, "marginBottom": 0}),
+                html.Div(ipl_comparison_panel(year_options, sv_options), id="monitoring-ipl-actions", hidden=True),
+            ], className="monitoring-view-heading", style={**SECTION_STYLE, "marginBottom": "12px"}),
             html.Div(
                 [
-                    html.Div(
-                        chart_title,
-                        id="monitoring-chart-title",
-                        style=SUBTITLE_STYLE,
-                    ),
                     html.Div(
                         chart_description,
                         id="monitoring-chart-description",

@@ -380,11 +380,15 @@ def register_callbacks(app):
     @app.callback(
         Output("monitoring-graphs-panel", "hidden"),
         Output("monitoring-table-panel", "hidden"),
+        Output("monitoring-chart-title", "hidden"),
+        Output("monitoring-table-title", "hidden"),
+        Output("monitoring-ipl-actions", "hidden"),
         Input("monitoring-view", "value"),
+        Input("monitoring-date-basis", "value"),
         prevent_initial_call=True,
     )
-    def show_monitoring_view(view):
-        return view != "graphs", view != "table"
+    def show_monitoring_view(view, basis):
+        return view != "graphs", view != "table", view != "graphs", view != "table" or basis != "ipl", basis != "ipl"
 
     @app.callback(
         Output("monitoring-ipl-tooltip", "show"),
