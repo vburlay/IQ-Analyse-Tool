@@ -7,6 +7,19 @@ from pack.ui.anomalies import build_severity_section, weekly_case_severity
 
 
 class SeverityTests(unittest.TestCase):
+    def test_graph_keeps_callback_grid_when_no_weeks_are_flagged(self):
+        cases = pd.DataFrame({
+            "erstes_ladedatum": pd.date_range("2025-01-06", periods=12, freq="W-MON"),
+            "lueckentage": 10,
+        })
+        with patch("pack.ui.anomalies.load_anchor_cohort_case_data", return_value=cases):
+            section = build_severity_section("000", 2025)
+        components = {child.id: child for child in section.children if hasattr(child, "id")}
+        self.assertIn("forecast-severity-graph", components)
+        grid = components["forecast-severity-grid"]
+        self.assertEqual(grid.rowData, [])
+        self.assertEqual(grid.style["display"], "none")
+
     def test_total_jump_with_unchanged_mean_and_no_future_axis(self):
         dates = pd.date_range("2025-01-06", periods=12, freq="W-MON")
         cases = pd.DataFrame({
@@ -19,6 +32,9 @@ class SeverityTests(unittest.TestCase):
         self.assertFalse(result.loc[dates[6], "mean_flagged"])
         with patch("pack.ui.anomalies.load_anchor_cohort_case_data", return_value=cases):
             section = build_severity_section("000", 2025, start="2025-01-01", end="2027-01-01")
+        grid = next(child for child in section.children if getattr(child, "id", None) == "forecast-severity-grid")
+        self.assertTrue(grid.rowData)
+        self.assertNotEqual(grid.style.get("display"), "none")
         graph = next(child for child in section.children if hasattr(child, "figure"))
         self.assertEqual(pd.Timestamp(graph.figure.layout.xaxis.range[1]), dates[-1])
 

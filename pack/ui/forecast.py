@@ -574,6 +574,7 @@ def render_forecast_tab():
                 html.Details([
                     html.Summary(
                         "Neue Fälle mit auffälligen Lückentagen",
+                        id="forecast-severity-summary", n_clicks=0,
                         style={**SUBTITLE_STYLE, "fontSize": "18px", "cursor": "pointer"},
                     ),
                     html.Div(id="forecast-severity-content", style=CHART_CARD_STYLE),

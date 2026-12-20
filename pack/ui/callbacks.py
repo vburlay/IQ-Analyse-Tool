@@ -746,9 +746,12 @@ def register_callbacks(app):
     @app.callback(
         Output("forecast-severity-content", "children"),
         Input("forecast-cases-graph", "figure"),
+        Input("forecast-severity-summary", "n_clicks"),
         State("forecast-applied-scope", "data"),
     )
-    def update_severity_section(figure, scope):
+    def update_severity_section(figure, clicks, scope):
+        if not clicks or clicks % 2 == 0:
+            return no_update
         if not scope:
             return "Bitte Ankerjahr und Sachverhalt auswählen."
         try:
