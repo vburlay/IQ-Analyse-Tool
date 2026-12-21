@@ -27,7 +27,7 @@ from pack.services.monitoring_service import (
     DSO_PAGE_SIZE, DSO_PAGE_SIZES, RESULT_CODES, get_monitoring_dso_page, get_monitoring_grid_data,
     get_monitoring_kpis, get_monitoring_stand_text,
 )
-from pack.ui.components import format_forecast_raw_records, sidebar_button_style
+from pack.ui.components import sap_column, format_forecast_raw_records, sidebar_button_style
 from pack.ui.ipl_comparison import register_ipl_comparison_callbacks
 from pack.ui.forecast import (
     build_anchor_forecast_figures,
@@ -179,7 +179,7 @@ def register_callbacks(app):
             records, count, page = report.records(check_id, requested, sort_model=sort_model, filter_model=filter_model)
             from pack.config import RAW_BESTAND_DISPLAY_COLUMNS
             columns = [{
-                "headerName": c, "field": c, "minWidth": 190, "cellDataType": False,
+                **sap_column(c), "minWidth": 190, "cellDataType": False,
                 "headerClass": "pivot-highlighted-header",
                 **({"cellStyle": {"backgroundColor": "#fff4ce"}} if c in check["columns"] else {}),
             } for c in RAW_BESTAND_DISPLAY_COLUMNS]
@@ -628,12 +628,12 @@ def register_callbacks(app):
     @app.callback(
         Output("forecast-check-history", "children"),
         Output("forecast-check-units", "hidden"),
-        Input("forecast-view", "value"),
-        Input("forecast-applied-scope", "data"),
-        Input("data-version-store", "data"),
+        Input("forecast-check-week-dates", "data"),
         Input("forecast-check-unit", "value"),
+        State("forecast-view", "value"),
+        State("forecast-applied-scope", "data"),
     )
-    def update_forecast_check_history(view, applied, _data_version, unit):
+    def update_forecast_check_history(_dates, unit, view, applied):
         return forecast_check_history(applied, unit) if applied and view == "checks" else (no_update, no_update)
 
     @app.callback(

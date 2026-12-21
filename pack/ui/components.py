@@ -3,7 +3,7 @@ from typing import Optional
 from dash import html
 import dash_ag_grid as dag
 
-from pack.config import MSD_COLUMN
+from pack.config import MSD_COLUMN, SAP_FIELD_LABELS
 from pack.ui.styles import *
 
 # ============================================================
@@ -31,6 +31,11 @@ def kpi_card(title: str, value: str = "—", value_id: Optional[str] = None):
 # ============================================================
 # GRID
 # ============================================================
+
+def sap_column(field):
+    return {"field": field, "headerName": SAP_FIELD_LABELS[field],
+            "wrapHeaderText": True, "autoHeaderHeight": True}
+
 
 def make_grid(
     id_value: str,

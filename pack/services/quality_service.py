@@ -7,7 +7,7 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 
-from pack.config import ANALYSIS_START_YEAR, CASE_KEY_COLUMNS, DB_PATH, MSD_COLUMN, RAW_BESTAND_COLUMNS
+from pack.config import ANALYSIS_START_YEAR, CASE_KEY_COLUMNS, DB_PATH, MSD_COLUMN, RAW_BESTAND_COLUMNS, SAP_FIELD_LABELS
 from pack.data_access import anchor_ftag_sql, database_connection
 
 KEY = list(CASE_KEY_COLUMNS)
@@ -214,9 +214,10 @@ def build_quality_report(source, year="all", sachverhalt="all", hana_controls=No
 
     add("key", "Fehlender Fallschlüssel", "Fehler",
         ~valid_key,
-        "BWPKKD und Ankerbeginn sind erforderlich. YBWRIQBPS und YBWRBPF dürfen leer sein.", KEY[:2])
+        f"{SAP_FIELD_LABELS[KEY[0]]} und {SAP_FIELD_LABELS[KEY[1]]} sind erforderlich. "
+        f"{SAP_FIELD_LABELS[KEY[2]]} und {SAP_FIELD_LABELS[KEY[3]]} dürfen leer sein.", KEY[:2])
     for column in DATES:
-        add("date_" + column, "Nicht lesbares Datum: " + column, "Fehler",
+        add("date_" + column, "Nicht lesbares Datum: " + SAP_FIELD_LABELS[column], "Fehler",
             dates[column].isna(),
             "Datum kann keinem Zeitraum zugeordnet werden. Quellwert prüfen.", [column])
     add("open_end", "Offenes Ankerende (31.12.9999)", "Information",

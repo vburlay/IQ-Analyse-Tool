@@ -6,7 +6,7 @@ from dash import dcc, html
 
 from pack.config import EURO_PER_LUECKENTAG, MSD_COLUMN, RAW_BESTAND_DISPLAY_COLUMNS
 from pack.data_access import ANCHOR_YEAR_DAYS, FTAG_LABEL, load_anchor_cohort_case_data
-from pack.ui.components import make_grid
+from pack.ui.components import sap_column, make_grid
 from pack.ui.styles import BG_COLOR
 
 
@@ -133,7 +133,7 @@ def build_severity_section(sachverhalt, year, start=None, end=None, *, exclude_f
                 "{minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' €'"
             }
     raw_columns = [
-        {"headerName": column, "field": column, "minWidth": 190, "cellDataType": False}
+        {**sap_column(column), "minWidth": 190, "cellDataType": False}
         for column in RAW_BESTAND_DISPLAY_COLUMNS
     ]
     if days_method == ANCHOR_YEAR_DAYS:

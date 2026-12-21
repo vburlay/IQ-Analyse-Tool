@@ -11,6 +11,7 @@ from pack.config import ANALYSIS_START_YEAR, RAW_BESTAND_DISPLAY_COLUMNS
 from pack.ui.styles import *
 from pack.ui.forecast_checks import forecast_check_panel
 from pack.ui.components import (
+    sap_column,
     section_title,
     make_grid,
 )
@@ -359,7 +360,7 @@ def forecast_value_history_rows(history, current_run_id=None, *, comparisons=Non
 
 def forecast_evidence_grid(days_method=SAP_DAYS):
     raw_grid = make_grid("forecast-values-dso-grid", [], [
-        {"headerName": field, "field": field, "minWidth": 190,
+        {**sap_column(field), "minWidth": 190,
          "headerClass": "header-faelle-sub",
          "cellDataType": False, "filter": "agTextColumnFilter", "floatingFilter": True, "sortable": False,
          "filterParams": {"debounceMs": 350}}

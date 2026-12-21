@@ -58,6 +58,24 @@ RAW_BESTAND_COLUMNS = (
     MSD_COLUMN,
 )
 
+SAP_FIELD_LABELS = {
+    "/BIC/YBWRIQIQ": "IQ-Text",
+    "/BIC/YBWRSEL": "IQ-Selektion",
+    "/B99/S_BWPKKD": "BP Versicherter",
+    "/BIC/YBWRIQBPS": "BP des Stammversicherten",
+    "/BIC/YBWRBPF": "BP-Nummer der Firma",
+    "/BIC/YBWRAVON": "Anker-Beginn",
+    "/BIC/YBWRABIS": "Anker-Ende",
+    "/BIC/YBWRSV": "IQ-Sachverhalt",
+    "/BIC/YBWRIPL": "IQ-Ladedatum",
+    "/BIC/YBWRELAD": "Erstes Ladedatum",
+    WVGRD_COLUMN: "Wiedervorlagegrund",
+    MSD_COLUMN: "Maschinell erledigt am",
+    "/BIC/YBWRERGBN": "Ergebnisschlüssel",
+    "/BIC/YBWRFTAGE": "Lücken-Fehl-Tage",
+    "/BIC/YBWRVA": "Versichertenart Versicherter",
+}
+
 # Keep the complete case key together in the raw-data grids.
 RAW_BESTAND_DISPLAY_COLUMNS = (
     *RAW_BESTAND_COLUMNS[:3],

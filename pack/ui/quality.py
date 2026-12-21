@@ -5,6 +5,7 @@ import plotly.graph_objects as go
 from dash import dcc, html
 import dash_ag_grid as dag
 
+from pack.ui.components import sap_column
 from pack.config import ANALYSIS_START_YEAR, RAW_BESTAND_DISPLAY_COLUMNS
 from pack.services.quality_service import case_key_frame, complete_case_keys
 from pack.ui.styles import PAGE_STYLE, PAGE_WIDTH, CHART_CARD_STYLE, SECTION_STYLE, SUBTITLE_STYLE, BG_COLOR
@@ -73,7 +74,7 @@ def render_quality_tab():
                 html.Div(id="quality-evidence-note", role="status", className="quality-note"),
                 dag.AgGrid(
                     id="quality-evidence", rowData=[],
-                    columnDefs=[{"headerName": c, "field": c, "minWidth": 190,
+                    columnDefs=[{**sap_column(c), "minWidth": 190,
                                  "cellDataType": False, "headerClass": "pivot-highlighted-header"}
                                 for c in RAW_BESTAND_DISPLAY_COLUMNS],
                     defaultColDef={"resizable": True, "sortable": True, "wrapText": True, "autoHeight": True,

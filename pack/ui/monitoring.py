@@ -11,6 +11,7 @@ from pack.config import ANALYSIS_START_YEAR, RAW_BESTAND_DISPLAY_COLUMNS
 from pack.ui.styles import *
 from pack.ui.ipl_comparison import ipl_comparison_panel
 from pack.ui.components import (
+    sap_column,
     kpi_card,
     make_grid,
 )
@@ -365,7 +366,7 @@ def render_monitoring_tab():
                                 id="monitoring-dso-grid", rowData=[],
                                 columnDefs=[
                                     {"headerName": FTAG_LABEL, "field": "ftag", "width": 235},
-                                    *({"headerName": column, "field": column, "width": 190}
+                                    *({**sap_column(column), "width": 190}
                                       for column in RAW_BESTAND_DISPLAY_COLUMNS),
                                 ],
                                 defaultColDef={"resizable": True, "sortable": False, "filter": "agTextColumnFilter",

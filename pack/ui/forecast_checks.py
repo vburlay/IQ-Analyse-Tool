@@ -3,8 +3,8 @@ from datetime import timedelta
 from dash import dcc, html
 import pandas as pd
 
-from pack.data_access import ANCHOR_YEAR_DAYS, FTAG_LABEL, get_latest_ipl_value
-from pack.services.forecast_check_service import load_forecast_checks
+from pack.data_access import ANCHOR_YEAR_DAYS, FTAG_LABEL
+from pack.services.forecast_check_service import current_week_start, load_forecast_checks, record_completed_weeks
 from pack.ui.styles import CHART_CARD_STYLE, SUBTITLE_STYLE, TEXT, TEXT_MUTED
 
 
@@ -53,7 +53,7 @@ def _bar_row(label, display, width, color, *, left=0, centered=False, tooltip=No
     ], className="forecast-check-bar-row", title=tooltip)
 
 
-def _first_check(data, key, title, unit):
+def _first_check(data, key, title, unit, *, missing=False):
     row = data.iloc[0]
     forecast, actual = row[f"predicted_{key}"], row[f"actual_{key}"]
     observed = pd.notna(actual)
@@ -61,6 +61,8 @@ def _first_check(data, key, title, unit):
     lines = [_bar_row("Prognose", _number(forecast), 100 * forecast / limit, "forecast")]
     if observed:
         lines.append(_bar_row("Ist", _number(actual), 100 * actual / limit, "actual"))
+    elif missing:
+        lines.append(_bar_row("Ist", "—", 0, "actual"))
     summary = _difference(forecast, actual, unit) if observed else None
     return html.Div([
         html.Div([html.H4(title), html.Span(summary)], className="forecast-check-card-heading"),
@@ -104,9 +106,8 @@ def _scoped_checks(scope):
 
 
 def _week_status(data):
-    latest_ipl = pd.to_datetime(get_latest_ipl_value(), errors="coerce")
-    completed = data["actual_ipl"].notna()
-    overdue = ~completed & (data["target_week"] + timedelta(days=7) <= latest_ipl)
+    completed = data["actual_cases"].notna()
+    overdue = ~completed & (data["target_week"] < pd.Timestamp(current_week_start()))
     return completed, overdue
 
 
@@ -115,6 +116,7 @@ def _default_week(data, completed):
 
 
 def forecast_check_weeks(scope):
+    record_completed_weeks(scope)
     data = _scoped_checks(scope)
     if data.empty:
         return [], None, "", True
@@ -123,7 +125,7 @@ def forecast_check_weeks(scope):
         {
             "label": f"{row.target_week:%d.%m.%Y} · " + (
                 "Abgeglichen" if completed.loc[row.Index] else
-                "SAP-Stand ausstehend" if overdue.loc[row.Index] else "SAP-Ist ausstehend"
+                "—" if overdue.loc[row.Index] else "SAP-Ist ausstehend"
             ),
             "value": row.target_week.date().isoformat(),
         }
@@ -148,14 +150,16 @@ def forecast_check_charts(scope, selected_week=None):
     row = latest.iloc[0]
     sunday = week + timedelta(days=6)
     metadata = [f"Zielwoche {week:%d.%m.%Y}–{sunday:%d.%m.%Y}"]
-    if pd.notna(row.actual_ipl):
+    if pd.notna(row.actual_cases) and pd.isna(row.actual_ipl):
+        metadata.append("Abgeglichen")
+    elif pd.notna(row.actual_ipl):
         metadata.append(f"SAP-IPL {row.actual_ipl:%d.%m.%Y}")
     else:
-        metadata.append("Passender SAP-Datenstand ausstehend" if missed.loc[row.name] else "SAP-Ist ausstehend")
+        metadata.append("SAP-Ist —" if missed.loc[row.name] else "SAP-Ist ausstehend")
     metadata.append(_days_method_label(row.days_method))
     return [
         html.P(" · ".join(metadata), className="forecast-check-meta"),
-        _chart_row([_first_check(latest, *metric) for metric in METRICS]),
+        _chart_row([_first_check(latest, *metric, missing=missed.loc[row.name]) for metric in METRICS]),
     ]
 
 
@@ -176,7 +180,7 @@ def forecast_check_history(scope, unit):
     data = _scoped_checks(scope)
     if data.empty:
         return None, True
-    completed = data.loc[data["actual_ipl"].notna()]
+    completed = data.loc[data["actual_cases"].notna()]
     can_show_history = completed["target_week"].nunique() >= 2
     history = (
         _chart_row([_history_chart(completed, *metric, unit == "relative") for metric in METRICS])

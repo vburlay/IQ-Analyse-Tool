@@ -129,7 +129,7 @@ class ForecastRunsTests(unittest.TestCase):
         self.assertEqual(load_forecast_runs(), [])
         self.assertIsNone(load_forecast_values(run.run_id))
 
-    def test_weekly_check_freezes_first_matching_sap_actuals(self):
+    def test_weekly_check_freezes_on_view_after_monday(self):
         def import_sap(ipl, rows):
             records = [
                 {
@@ -168,20 +168,34 @@ class ForecastRunsTests(unittest.TestCase):
 
         import_sap("20251013", [("3", "2025-10-13", 25, None)])
         self.assertTrue(load_forecast_checks("000")["actual_ipl"].isna().all())
-        import_sap("20251020", [("6", "2025-10-06", 300, None)])
-        self.assertTrue(load_forecast_checks("000")["actual_ipl"].isna().all())
-        import_sap("20251020", [
+        selection = {"year": 2025, "sv": "000", "stichtag": self.target.isoformat()}
+        import_sap("20251018", [("6", "2025-10-06", 300, None)])
+        with patch("pack.services.forecast_check_service.current_week_start", return_value=date(2025, 10, 20)):
+            forecast_check_weeks(selection)
+        self.assertTrue(load_forecast_checks("000")["actual_cases"].isna().all())
+        import_sap("20251018", [
             ("3", "2025-10-13", 25, None), ("4", "2025-10-13", 100, "101"),
             ("5", "2025-10-13", 200, "106"), ("6", "2025-10-06", 300, None),
         ])
+        self.assertTrue(load_forecast_checks("000")["actual_cases"].isna().all())
+        with patch("pack.services.forecast_check_service.datetime") as clock:
+            clock.now.return_value = datetime(2025, 10, 19, 23, 59)
+            forecast_check_weeks(selection)
+            self.assertTrue(load_forecast_checks("000")["actual_cases"].isna().all())
+            clock.now.return_value = datetime(2025, 10, 20)
+            self.assertEqual(forecast_check_weeks(selection)[2], "1 von 1 Zielwoche abgeglichen")
+            self.assertTrue(load_forecast_checks("000", result_code="001")["actual_cases"].isna().all())
+            forecast_check_weeks(dict(selection, result_code="001"))
         import_sap("20251021", [("3", "2025-10-13", 900, None)])
+        forecast_check_weeks(selection)
+        forecast_check_weeks(dict(selection, result_code="001"))
         result = load_forecast_checks("000", result_code="all")
         open_result = load_forecast_checks("000", result_code="001", days_method="sap").iloc[0]
         self.assertEqual((open_result["actual_cases"], open_result["actual_days"]), (1, 25))
         calculated = load_forecast_checks("000", result_code="001", days_method="ankerjahr").iloc[0]
         self.assertEqual((calculated["actual_cases"], calculated["actual_days"]), (1, 365))
         row = result.iloc[0]
-        self.assertEqual(row["actual_ipl"].date(), date(2025, 10, 20))
+        self.assertEqual(row["actual_ipl"].date(), date(2025, 10, 18))
         scope = {"year": 2025, "stichtag": self.target.isoformat(), "interval": .90}
         self.assertEqual(len(load_forecast_checks("000", **scope)), 1)
         for override in ({"year": 2026}, {"year": "all"}, {"stichtag": "2025-11-02"}, {"interval": .80}):
@@ -289,15 +303,18 @@ class ForecastRunsTests(unittest.TestCase):
 
         run = self.make_run()
         save_forecast_run(run, load_check=(date(2025, 10, 6), date(2025, 10, 13), 3, 20))
-        with patch("pack.ui.forecast_checks.get_latest_ipl_value", return_value="2025-10-06"):
+        with patch("pack.ui.forecast_checks.current_week_start", return_value=date(2025, 10, 13)):
             charts = forecast_check_charts(scope)
         panels = charts[1].children
         self.assertEqual([panel.children[1].children[2].children for panel in panels], ["3", "20"])
         self.assertTrue(all(len(panel.children) == 2 for panel in panels))
         self.assertIn("SAP-Ist ausstehend", charts[0].children)
 
-        with patch("pack.ui.forecast_checks.get_latest_ipl_value", return_value="2025-10-20"):
-            self.assertIn("Passender SAP-Datenstand ausstehend", forecast_check_charts(scope)[0].children)
+        with patch("pack.ui.forecast_checks.current_week_start", return_value=date(2025, 10, 20)):
+            missing = forecast_check_charts(scope)
+            self.assertIn("SAP-Ist —", missing[0].children)
+            for panel in missing[1].children:
+                self.assertEqual(panel.children[2].children[2].children, "—")
 
         save_forecast_run(self.make_run(), load_check=(date(2025, 10, 13), date(2025, 10, 20), 8, 60))
         options, default_week, summary, hidden = forecast_check_weeks(scope)

@@ -16,6 +16,7 @@ from pack.config import (
     HANA_TABLE,
     MSD_COLUMN,
     RAW_BESTAND_COLUMNS,
+    SAP_FIELD_LABELS,
     TABLE_IPL_HISTORY,
     TABLE_RAW,
     WVGRD_COLUMN,
@@ -24,7 +25,6 @@ from pack.config import (
 
 from pack.data_access import database_connection
 from pack.forecast_runs import SCHEMA
-from pack.services.forecast_check_service import record_next_load_actuals
 from pack.services.quality_service import HANA_CONTROL_TABLE
 
 
@@ -45,7 +45,7 @@ def _empty_raw_bestand_frame() -> pd.DataFrame:
 def validate_raw_bestand(data: pd.DataFrame) -> pd.DataFrame:
     missing = [column for column in RAW_BESTAND_COLUMNS if column not in data.columns]
     if missing:
-        raise HanaImportError("Pflichtfelder fehlen: " + ", ".join(missing))
+        raise HanaImportError("Pflichtfelder fehlen: " + ", ".join(SAP_FIELD_LABELS[c] for c in missing))
 
     validated = data.loc[:, list(RAW_BESTAND_COLUMNS)].copy()
     if validated.empty:
@@ -56,25 +56,20 @@ def validate_raw_bestand(data: pd.DataFrame) -> pd.DataFrame:
         lambda column: column.str.strip().eq("")
     )
     if missing_key.any(axis=None):
-        raise HanaImportError("BWPKKD oder Ankerbeginn enthält Leerwerte.")
+        raise HanaImportError("BP Versicherter oder Anker-Beginn enthält Leerwerte.")
     for column in CASE_EXTRA_KEY_COLUMNS:
         values = validated[column].astype("string")
         values = values.mask(values.str.strip().eq("").fillna(False))
         if values.str.len().gt(CASE_EXTRA_KEY_LENGTH).any():
-            raise HanaImportError(f"{column}: maximal {CASE_EXTRA_KEY_LENGTH} Zeichen erlaubt.")
+            raise HanaImportError(f"{SAP_FIELD_LABELS[column]}: maximal {CASE_EXTRA_KEY_LENGTH} Zeichen erlaubt.")
         validated[column] = values
 
     reason = validated[WVGRD_COLUMN].astype("string").str.strip()
     if reason.str.len().gt(WVGRD_LENGTH).any():
-        raise HanaImportError(f"{WVGRD_COLUMN}: maximal {WVGRD_LENGTH} Zeichen erlaubt.")
+        raise HanaImportError(f"{SAP_FIELD_LABELS[WVGRD_COLUMN]}: maximal {WVGRD_LENGTH} Zeichen erlaubt.")
     validated[WVGRD_COLUMN] = reason
 
-    for column, label in (
-        ("/BIC/YBWRAVON", "Ankerbeginn"),
-        ("/BIC/YBWRELAD", "Erstes Ladedatum"),
-        ("/BIC/YBWRABIS", "Ankerende"),
-        (MSD_COLUMN, "YBWRMSD"),
-    ):
+    for column in ("/BIC/YBWRAVON", "/BIC/YBWRELAD", "/BIC/YBWRABIS", MSD_COLUMN):
         values = validated[column].astype("string").str.strip()
         if column == MSD_COLUMN:
             values = values.mask(values.isin(["", "00000000", "0000-00-00", "00.00.0000"]))
@@ -89,7 +84,7 @@ def validate_raw_bestand(data: pd.DataFrame) -> pd.DataFrame:
         invalid_count = int(invalid.sum())
         if invalid_count:
             raise HanaImportError(
-                f"{label} ({column}): {invalid_count} fehlende oder ungültige Datumswerte."
+                f"{SAP_FIELD_LABELS[column]}: {invalid_count} fehlende oder ungültige Datumswerte."
             )
         validated[column] = dates.dt.date
 
@@ -100,7 +95,7 @@ def validate_raw_bestand(data: pd.DataFrame) -> pd.DataFrame:
 
     lueckentage = pd.to_numeric(validated["/BIC/YBWRFTAGE"], errors="coerce")
     if lueckentage.isna().any():
-        raise HanaImportError("Das Feld /BIC/YBWRFTAGE enthält ungültige Werte.")
+        raise HanaImportError("Das Feld Lücken-Fehl-Tage enthält ungültige Werte.")
     return validated
 
 
@@ -164,8 +159,6 @@ def _replace_raw_data(data: pd.DataFrame, *, sap_refresh=False) -> None:
             connection.execute(SCHEMA)
             connection.execute("DELETE FROM forecast_value_comparisons")
             _preserve_ipl_snapshots(connection, replace_imported_dates=sap_refresh)
-            if sap_refresh:
-                record_next_load_actuals(connection)
             connection.commit()
         except Exception:
             connection.rollback()

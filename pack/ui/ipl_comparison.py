@@ -13,7 +13,7 @@ from pack.services.ipl_comparison_service import (
     CATEGORIES, list_ipl_dates, load_ipl_case_records, load_ipl_comparison_page,
     summarize_ipl_comparison,
 )
-from pack.ui.components import format_forecast_raw_records, make_grid
+from pack.ui.components import sap_column, format_forecast_raw_records, make_grid
 
 
 SHORT_CATEGORY_LABELS = {
@@ -123,19 +123,19 @@ def _case_grid(key, older, newer):
 
     columns = [
         column("BP Versicherter", "case_id", 104),
-        column("Erstes Ladedatum (ELAD)", "elad", 104),
+        column("Erstes Ladedatum", "elad", 104),
         *({
             "headerName": f"{label} · {_date(ipl)}",
             "wrapHeaderText": True, "autoHeaderHeight": True,
             "children": [
-                column("Sachverhalt", f"{side}_sv", 94),
+                column("IQ-Sachverhalt", f"{side}_sv", 94),
                 column("Lückentage", f"{side}_days", 94),
             ],
         } for label, ipl, side in (("Älterer IPL", older, "old"), ("Neuerer IPL", newer, "new"))),
         column("Differenz in der Auswahl", "delta", 112,
                tooltip="Lückentage im neueren minus älteren IPL. Pro IPL zählen nur Fälle in der aktuellen Auswahl."),
         column("Fallgruppe", "category_short", 150),
-        column("Ankerbeginn", "anchor_start", 120),
+        column("Anker-Beginn", "anchor_start", 120),
         column("BP des Stammversicherten", "iqbps", 138),
         column("BP-Nummer der Firma", "bpf", 118),
     ]
@@ -291,7 +291,7 @@ def register_ipl_comparison_callbacks(app):
                 days_field = "ftag"
                 days = matching[0][days_field] if len(matching) == 1 else "—"
                 summaries.append(html.P(f"{label} {_date(value)} · {len(matching)} Datensätze · {days} Lückentage"))
-            columns = [{"headerName": field, "field": field, "minWidth": 155} for field in RAW_BESTAND_DISPLAY_COLUMNS]
+            columns = [{**sap_column(field), "minWidth": 155} for field in RAW_BESTAND_DISPLAY_COLUMNS]
             columns.append({"headerName": FTAG_LABEL, "field": "ftag", "minWidth": 225})
             grid = make_grid("ipl-compare-raw", records, columns, auto_height=True)
             grid.dashGridOptions["animateRows"] = False
